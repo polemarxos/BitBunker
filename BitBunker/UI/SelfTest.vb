@@ -45,6 +45,7 @@ Public Module SelfTest
             Directory.CreateDirectory(work)
             If options.Contains("drive") Then
                 DriveTest(work)
+                WindowsTest(work)
                 CrashTest(work)
                 If Not options.Contains("short") Then MediaTest(work)
             Else
@@ -162,10 +163,16 @@ Public Module SelfTest
             Check(tag & "files are there after locking", again.Totals().Files = 5, again.Totals().ToString())
         End Using
 
+        SecTest(f, vaults_, root, v, pw, tag)
         HideTest(f, DirectCast(f.PageAt(1), HidePage), root, src, pw, tag)
 
         f.Go(2)
         Picture(f, tag & "9-settings")
+        With DirectCast(f.PageAt(2), SettingsPage)
+            .AutoScrollPosition = New Point(0, 5000)
+            Picture(f, tag & "9-settings-end")
+            .AutoScrollPosition = Point.Empty
+        End With
         ' small window: everything must still be reachable by scrolling
         f.Size = f.MinimumSize
         For i = 0 To 2
@@ -177,9 +184,10 @@ Public Module SelfTest
                                                                                                 End Sub), DialogBase),
                        New NewPasswordDialog(Tr("Change password"), "Backup 2026", Tr("Change password"), True, Sub(x, y)
                                                                                                                 End Sub),
+                       VaultsPage.SecondPasswordDialog(v2),
                        New AskDialog(Tr("Delete from the vault?"), src & vbLf & Tr("This cannot be undone."), Tr("Delete"), Tr("Cancel"), True)}
             d.Show()
-            Picture(d, tag & "dialog-" & d.GetType().Name)
+            Picture(d, tag & "dialog-" & d.GetType().Name & If(d.Height > Px(480), "-second", ""))
             d.Close()
             d.Dispose()
         Next
@@ -191,6 +199,68 @@ Public Module SelfTest
         f.Close()
         Check(tag & "closed", f.IsDisposed)
         f.Dispose()
+    End Sub
+
+    ''' <summary>A folder like the ones a phone makes: random names, one key for all files.</summary>
+    Private Sub MakeSec(folder As String, password As String, files As IEnumerable(Of Byte()))
+        Directory.CreateDirectory(folder)
+        Dim salt = RandomNumberGenerator.GetBytes(16), day = New DateTime(2024, 5, 1, 9, 0, 0, DateTimeKind.Utc)
+        Using a = Aes.Create()
+            a.Key = Rfc2898DeriveBytes.Pbkdf2(System.Text.Encoding.UTF8.GetBytes(password), salt, 100001, HashAlgorithmName.SHA256, 32)
+            For Each data As Byte() In {New Byte() {}}.Concat(files)
+                Dim start = RandomNumberGenerator.GetBytes(16)
+                Array.Clear(start, 12, 4)
+                Dim pad(((data.Length + 15) \ 16) * 16 - 1) As Byte
+                For b = 0 To pad.Length \ 16 - 1
+                    start.CopyTo(pad, b * 16)
+                    Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(pad.AsSpan(b * 16 + 12), b)
+                Next
+                pad = a.EncryptEcb(pad, PaddingMode.None)
+                Dim name_ = Convert.ToBase64String(RandomNumberGenerator.GetBytes(If(data.Length = 0, 20, 30))).TrimEnd("="c).Replace("+"c, "-"c).Replace("/"c, "_"c)
+                Dim target = Path.Combine(folder, name_)
+                File.WriteAllBytes(target, salt.Concat(start).Concat(RandomNumberGenerator.GetBytes(4)).Concat(data.Select(Function(x, i) x Xor pad(i))).ToArray())
+                File.SetLastWriteTimeUtc(target, day)
+                day = day.AddDays(3)
+            Next
+        End Using
+    End Sub
+
+    Private Function SecSamples() As Byte()()
+        Return {New Byte() {0, 0, 0, 24}.Concat(System.Text.Encoding.ASCII.GetBytes("ftypmp42")).Concat(RandomNumberGenerator.GetBytes(3_000_001)).ToArray(),
+                New Byte() {255, 216, 255, 224}.Concat(RandomNumberGenerator.GetBytes(700_000)).ToArray(),
+                System.Text.Encoding.UTF8.GetBytes("Καλημέρα, αυτό είναι ένα μικρό κείμενο.")}
+    End Function
+
+    Private Sub SecTest(f As MainForm, vaults_ As VaultsPage, root As String, v As String, pw As String, tag As String)
+        Dim sec = Path.Combine(root, If(AppSettings.Current.Language = "el", "Διακοπές.sec", "Holidays.sec")), files = SecSamples()
+        MakeSec(sec, "12345678", files)
+        vaults_.AddExisting(sec)
+        Session.Add(sec, New MountedVault(New SecFolder(sec, "12345678"), ""))
+        Session.Add(v, New MountedVault(VaultStore.Open(v, pw), ""))
+        vaults_.AutoScrollPosition = New Point(0, 5000)
+        Picture(f, tag & "7-sec")
+        vaults_.AutoScrollPosition = Point.Empty
+        Session.CopyAll(f, sec, v)
+        Dim b = Application.OpenForms.OfType(Of BrowseForm)().First(), w = Stopwatch.StartNew()
+        Check(tag & "copy from .sec is running, so it is not locked under it", Session.IsBusy(sec) AndAlso Session.IsBusy(v) AndAlso Not Session.LockVault(f, sec, ask:=False))
+        While b.IsBusy AndAlso w.Elapsed.TotalSeconds < 60
+            Application.DoEvents()
+            Threading.Thread.Sleep(5)
+        End While
+        Picture(b, tag & "8-copied-from-sec")
+        Dim s = Session.Find(v).Store, name_ = "\" & VaultsPage.TitleOf(sec) & "\" & Tr("Video") & " 1.mp4", n = s.Find(name_)
+        Dim got(files(0).Length - 1) As Byte
+        Check(tag & "copied from .sec into the vault", n IsNot Nothing AndAlso s.Read(n, 0, got, 0, got.Length) = got.Length AndAlso got.AsSpan().SequenceEqual(files(0)))
+        ' everything at once in the middle of a copy
+        Session.CopyAll(f, sec, v)
+        Session.LockAll(Nothing, ask:=False, force:=True)
+        Application.DoEvents()
+        Check(tag & "locks everything during a copy", Session.Count = 0 AndAlso Not Application.OpenForms.OfType(Of BrowseForm)().Any())
+        Using again = VaultStore.Open(v, pw)
+            Dim second_ = again.Find("\" & VaultsPage.TitleOf(sec) & " (2)")
+            Check(tag & "no half files after that", Not again.Damaged AndAlso (second_ Is Nothing OrElse again.List(second_).All(Function(x) again.Read(x, x.Size - 1, New Byte(0) {}, 0, 1) = 1)))
+        End Using
+        AppSettings.Current.Vaults.RemoveAll(Function(k) k.Folder = sec)
     End Sub
 
     Private Sub HideTest(f As MainForm, page_ As HidePage, root As String, src As String, pw As String, tag As String)
@@ -398,6 +468,61 @@ Public Module SelfTest
         Using s = VaultStore.Open(v, pw)
             Check("Windows shuts down: the last file is there", If(s.Find("\last.txt")?.Size, 0L) = 20)
         End Using
+    End Sub
+
+    <Runtime.InteropServices.DllImport("user32.dll")>
+    Private Sub keybd_event(key As Byte, scan As Byte, flags As Integer, extra As IntPtr)
+    End Sub
+
+    ''' <summary>A .sec folder as a drive, the lock key pressed for real, and the entry for starting with Windows.</summary>
+    Private Sub WindowsTest(work As String)
+        Dim sec = Path.Combine(work, "phone.sec"), files = SecSamples(), letter = MountedVault.FreeLetters()(0), d = letter & ":\"
+        MakeSec(sec, "12345678", files)
+        Lang.Init("en")
+        Theme.Init(1)
+        AskDialog.AutoAnswer = Function(q) True
+        Dim before = Startup.IsOn()
+        Startup.Turn(True)
+        Check("starts with Windows", Startup.IsOn())
+        Dim f As New MainForm(startHidden:=True)
+        f.Visible = True                    ' as Application.Run does
+        Application.DoEvents()
+        Check("starts next to the clock, without a window", Not f.Visible AndAlso f.IsHandleCreated)
+        SendMessage(f.Handle, Program.ShowMessage, IntPtr.Zero, IntPtr.Zero)
+        Check("a second start shows the window", f.Visible)
+        Session.Add(sec, New MountedVault(New SecFolder(sec, "12345678"), letter))
+        Check(".sec as a drive: names", String.Join("|", Directory.GetFiles(d).Select(Function(x) Path.GetFileName(x)).OrderBy(Function(x) x)) = "Photo 1.jpg|Text 1.txt|Video 1.mp4", String.Join("|", Directory.GetFiles(d)))
+        Check(".sec as a drive: contents", File.ReadAllBytes(d & "Video 1.mp4").AsSpan().SequenceEqual(files(0)) AndAlso File.ReadAllBytes(d & "Photo 1.jpg").AsSpan().SequenceEqual(files(1)))
+        For Each change In {Sub() File.WriteAllText(d & "x.txt", "x"), Sub() File.Delete(d & "Text 1.txt"), Sub() File.Move(d & "Text 1.txt", d & "b.txt")}
+            Dim refused = False
+            Try
+                change()
+            Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+                refused = True
+            End Try
+            Check(".sec as a drive: refuses changes", refused)
+        Next
+        Check("lock key is free", LockKey.Works)
+        For Each k In {&H11, &H12, &H4C}
+            keybd_event(CByte(k), 0, 0, IntPtr.Zero)
+        Next
+        For Each k In {&H4C, &H12, &H11}
+            keybd_event(CByte(k), 0, 2, IntPtr.Zero)
+        Next
+        Dim w = Stopwatch.StartNew()
+        While Session.Count > 0 AndAlso w.Elapsed.TotalSeconds < 10
+            Application.DoEvents()
+            Threading.Thread.Sleep(20)
+        End While
+        Check("Ctrl+Alt+L locks everything", Session.Count = 0 AndAlso Not Directory.Exists(d))
+        If Session.Count > 0 Then Session.LockAll(Nothing, False, True)
+        f.Close()
+        Check("closing keeps it next to the clock", Not f.IsDisposed AndAlso Not f.Visible)
+        Startup.Turn(before)
+        Check("does not start with Windows any more", Startup.IsOn() = before)
+        f.Close()
+        Check("closing now ends it", f.IsDisposed)
+        f.Dispose()
     End Sub
 
     ''' <summary>A real drive letter, used through Windows like any program would.</summary>

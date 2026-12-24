@@ -14,6 +14,10 @@ Public Class VaultStoreTests
         VaultStore.Create(t.P("v"), Pw)
         Return VaultStore.Open(t.P("v"), Pw)
     End Function
+    ''' <summary>The file list in use; the other one belongs to the unused second password and is almost empty.</summary>
+    Private Shared Function Used(folder As String) As String
+        Return Directory.GetFiles(folder, "index*").OrderByDescending(Function(f) New FileInfo(f).Length).First()
+    End Function
     Private Shared Sub Put(s As VaultStore, path As String, data As Byte())
         Dim n = If(s.Find(path), s.CreateNode(path, False))
         s.OpenNode(n) : s.Write(n, 0, data, 0, data.Length) : s.CloseNode(n)
@@ -146,7 +150,7 @@ Public Class VaultStoreTests
                 Next
                 s.Rename(s.Find("\d0"), "\moved", False) : s.Delete(s.Find("\d1"))
             End Using
-            Dim idx = Directory.GetFiles(t.P("v"), "index.*").Single(), raw = File.ReadAllBytes(idx), last = 0
+            Dim idx = Used(t.P("v")), raw = File.ReadAllBytes(idx), last = 0
             Dim snapshot = 12 + 32 + 5
             For cut = snapshot To raw.Length Step 7
                 File.WriteAllBytes(idx, raw.Take(cut).ToArray())
@@ -168,7 +172,7 @@ Public Class VaultStoreTests
                     s.CreateNode("\d" & i, True)
                 Next
             End Using
-            Dim idx = Directory.GetFiles(t.P("v"), "index.*").Single(), raw = File.ReadAllBytes(idx)
+            Dim idx = Used(t.P("v")), raw = File.ReadAllBytes(idx)
             raw(raw.Length \ 2) = raw(raw.Length \ 2) Xor CByte(8) : File.WriteAllBytes(idx, raw)
             Using s = VaultStore.Open(t.P("v"), Pw)
                 Assert.True(s.Damaged AndAlso s.IsReadOnly)
@@ -270,7 +274,7 @@ Public Class VaultStoreTests
                     s.CreateNode("\folder with a longer name " & i, True)
                 Next
             End Using
-            Assert.EndsWith(".2", Directory.GetFiles(t.P("v"), "index.*").Single())
+            Assert.EndsWith(".2", Used(t.P("v")))
             Using s = VaultStore.Open(t.P("v"), Pw)
                 Assert.Equal(4001, s.Totals().Folders)
             End Using

@@ -10,7 +10,7 @@ Imports System.Threading
 Public NotInheritable Class MountedVault
     Implements IDisposable
 
-    Public ReadOnly Property Store As VaultStore
+    Public ReadOnly Property Store As FileStore
     Public ReadOnly Property Letter As String = ""
     Private ReadOnly _timer As Timer
     Private _host As IDisposable
@@ -22,10 +22,10 @@ Public NotInheritable Class MountedVault
     End Property
 
     ''' <summary>letter "" = only inside the app, without a drive.</summary>
-    Public Sub New(store As VaultStore, letter As String)
+    Public Sub New(store As FileStore, letter As String)
         Me.Store = store
         If letter <> "" Then
-            MountDrive(letter, Path.GetFileName(store.Folder))
+            MountDrive(letter, VaultsPage.TitleOf(store.Folder))
             Me.Letter = letter
         End If
         _timer = New Timer(Sub()

@@ -105,8 +105,8 @@ Public Class VaultsPage
     End Sub
 
     Private Function MakeCard(known As KnownVault) As Card
-        Dim m = Session.Find(known.Folder), exists = VaultStore.IsVault(known.Folder)
-        Dim head As New TextLine(Path.GetFileName(known.Folder), Theme.Section) With {.OneLine = True}
+        Dim m = Session.Find(known.Folder), sec = SecFolder.IsSecFolder(known.Folder), exists = sec OrElse VaultStore.IsVault(known.Folder)
+        Dim head As New TextLine(TitleOf(known.Folder), Theme.Section) With {.OneLine = True}
         Dim state As New TextLine("", Theme.Bold)
         Dim buttons As New Row(Nothing)
         Dim more As New FlatButton("", Look.Quiet, "more") With {.AccessibleName = Tr("More")}
@@ -119,9 +119,14 @@ Public Class VaultsPage
             AddHandler look_.Click, Sub() ShowVault(known.Folder, m)
             AddHandler lock_.Click, Sub() Session.LockVault(FindForm(), known.Folder, ask:=True)
             buttons.Controls.Add(look_)
+            If sec Then
+                Dim copy_ As New FlatButton(Tr("Copy into a vault"), Look.Normal, "in")
+                AddHandler copy_.Click, Sub() CopyIntoVault(copy_, known)
+                buttons.Controls.Add(copy_)
+            End If
             buttons.Controls.Add(lock_)
         ElseIf exists Then
-            state.Say(Tr("Locked"), Theme.Muted)
+            state.Say(Tr("Locked") & If(sec, " · " & Tr(".sec folder, opens read-only"), ""), Theme.Muted)
             Dim open_ As New FlatButton(Tr("Open"), Look.Primary, "unlock")
             AddHandler open_.Click, Sub() OpenVault(known, _ready, False)
             If _ready Then
@@ -146,11 +151,14 @@ Public Class VaultsPage
     End Function
 
     Private Sub ShowMenu(at As Control, known As KnownVault)
-        Dim menu = Menus.Make(), m = Session.Find(known.Folder), exists = VaultStore.IsVault(known.Folder)
+        Dim menu = Menus.Make(), m = Session.Find(known.Folder), sec = SecFolder.IsSecFolder(known.Folder), exists = sec OrElse VaultStore.IsVault(known.Folder)
         If m Is Nothing AndAlso exists Then
             If _ready Then Menus.Add(menu, Tr("Open only in the app"), Sub() OpenVault(known, False, False))
-            Menus.Add(menu, Tr("Open read-only"), Sub() OpenVault(known, _ready, True))
-            Menus.Add(menu, Tr("Change password..."), Sub() ChangePassword(known))
+            If Not sec Then
+                Menus.Add(menu, Tr("Open read-only"), Sub() OpenVault(known, _ready, True))
+                Menus.Add(menu, Tr("Change password..."), Sub() ChangePassword(known))
+                Menus.Add(menu, Tr("Second password..."), Sub() SecondPassword(known))
+            End If
         End If
         If exists Then Menus.Add(menu, Tr("Show the encrypted folder"), Sub() Shell.Reveal(known.Folder))
         If m Is Nothing Then
@@ -181,8 +189,8 @@ Public Class VaultsPage
     End Sub
 
     Friend Sub AddExisting(folder As String)
-        If Not VaultStore.IsVault(folder) Then
-            Notice(Tr("There is no BitBunker vault in this folder: {0}", folder), Theme.Danger)
+        If Not VaultStore.IsVault(folder) AndAlso Not SecFolder.IsSecFolder(folder) Then
+            Notice(Tr("There is no BitBunker vault and no encrypted .sec folder here: {0}", folder), Theme.Danger)
             Return
         End If
         AppSettings.Current.Remember(folder)
@@ -196,12 +204,56 @@ Public Class VaultsPage
         End Using
     End Sub
 
+    ''' <summary>The folder's name, without the ".sec" at its end.</summary>
+    Friend Shared Function TitleOf(folder As String) As String
+        Dim name_ = Path.GetFileName(folder)
+        Return If(name_.Length > 4 AndAlso name_.EndsWith(".sec", StringComparison.OrdinalIgnoreCase), name_.Substring(0, name_.Length - 4), name_)
+    End Function
+
+    Friend Shared Function SecondPasswordDialog(folder As String) As NewPasswordDialog
+        Return New NewPasswordDialog(Tr("Second password"),
+            Tr("It opens other files in the same vault. Put harmless ones there, and if someone makes you open the vault, give this password: nothing in BitBunker shows that there is more.") & vbLf &
+            Tr("Someone who examines the encrypted folder itself can see that it takes more space than the files shown.") & vbLf &
+            Tr("If there is a second password already, it changes and its files stay. Be sure to type the main password first: with the second one in its place, your real files would be lost."),
+            Tr("Set the second password"), True, Sub(main, second) VaultStore.SetSecondPassword(folder, main, second), Tr("Main password"), Tr("Second password"))
+    End Function
+
+    Private Sub SecondPassword(known As KnownVault)
+        Using d = SecondPasswordDialog(known.Folder)
+            If d.ShowDialog(FindForm()) = DialogResult.OK Then Notice(Tr("Ready. Now open the vault with the new password and put a few harmless files in, so that it does not look empty."), Theme.Good)
+        End Using
+    End Sub
+
+    Private Sub CopyIntoVault(at As Control, known As KnownVault)
+        Dim targets = Session.Writable()
+        If targets.Length = 0 Then
+            Notice(Tr("First open the vault that will take the files, and then press the button again."), Theme.Warn)
+        ElseIf targets.Any(Function(t) Session.IsBusy(t)) Then
+            Notice(Tr("Wait for the copy to finish, or cancel it first."), Theme.Warn)
+        ElseIf targets.Length = 1 Then
+            Session.CopyAll(FindForm(), known.Folder, targets(0))
+        Else
+            Dim menu = Menus.Make()
+            For Each t In targets
+                Dim target = t
+                Menus.Add(menu, TitleOf(t), Sub() Session.CopyAll(FindForm(), known.Folder, target))
+            Next
+            menu.Show(at, New Point(0, at.Height))
+        End If
+    End Sub
+
+    ''' <summary>From the menu next to the clock.</summary>
+    Friend Sub OpenKnown(known As KnownVault)
+        Dim m = Session.Find(known.Folder)
+        If m IsNot Nothing Then ShowVault(known.Folder, m) Else OpenVault(known, _ready, False)
+    End Sub
+
     Private Sub OpenVault(known As KnownVault, asDrive As Boolean, readOnly_ As Boolean)
         Notice("")
         Dim opened As MountedVault = Nothing, driveProblem = ""
-        Using d As New PasswordDialog(Tr("Open {0}", Path.GetFileName(known.Folder)), known.Folder, Tr("Open"),
+        Using d As New PasswordDialog(Tr("Open {0}", TitleOf(known.Folder)), known.Folder, Tr("Open"),
             Sub(pw)
-                Dim store = VaultStore.Open(known.Folder, pw, readOnly_)
+                Dim store As FileStore = If(SecFolder.IsSecFolder(known.Folder), CType(New SecFolder(known.Folder, pw), FileStore), VaultStore.Open(known.Folder, pw, readOnly_))
                 Try
                     If asDrive Then
                         Dim free = MountedVault.FreeLetters()
@@ -224,7 +276,12 @@ Public Class VaultsPage
             If d.ShowDialog(FindForm()) <> DialogResult.OK Then Return
         End Using
         Session.Add(known.Folder, opened)
-        If opened.Store.Damaged Then
+        Dim sec = TryCast(opened.Store, SecFolder)
+        If sec IsNot Nothing AndAlso driveProblem = "" Then
+            Dim text_ = If(sec.NamesKnown, "", Tr("The original names could not be read, so the files got new ones, in the order of their dates. Their contents are not changed."))
+            If sec.Skipped > 0 Then text_ = (text_ & " " & Tr("{0} files are not encrypted this way and are not shown.", sec.Skipped)).Trim()
+            Notice(text_, Theme.Warn)
+        ElseIf opened.Store.Damaged Then
             Notice(Tr("Part of this vault's file list is damaged, so it was opened read-only. Copy your files out to a safe place."), Theme.Warn)
         ElseIf driveProblem <> "" Then
             Notice(Tr("The drive could not be made, so the vault is open here in the app. {0}", driveProblem), Theme.Warn)

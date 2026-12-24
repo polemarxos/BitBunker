@@ -27,6 +27,17 @@ Public Module Session
         RaiseEvent Changed()
     End Sub
 
+    ''' <summary>Open vaults that can take files.</summary>
+    Public Function Writable() As String()
+        Return _open.Where(Function(p) TypeOf p.Value.Store Is VaultStore AndAlso Not p.Value.Store.IsReadOnly).Select(Function(p) p.Key).ToArray()
+    End Function
+
+    ''' <summary>Copies everything in one open store into a new folder of an open vault, in that vault's window.</summary>
+    Public Sub CopyAll(owner As Form, fromFolder As String, toFolder As String)
+        Browse(owner, toFolder)
+        Dim job = _browsers(toFolder).BringFrom(Find(fromFolder).Store)
+    End Sub
+
     Public Sub Browse(owner As Form, folder As String)
         Dim f As BrowseForm = Nothing
         If _browsers.TryGetValue(folder, f) Then
@@ -44,8 +55,12 @@ Public Module Session
     End Sub
 
     Public Function IsBusy(folder As String) As Boolean
-        Dim f As BrowseForm = Nothing
-        Return _browsers.TryGetValue(folder, f) AndAlso f.IsBusy
+        Return Working(folder).Any()
+    End Function
+
+    ''' <summary>Windows that are copying into, out of or from this vault.</summary>
+    Private Function Working(folder As String) As IEnumerable(Of BrowseForm)
+        Return _browsers.Where(Function(b) b.Value.IsBusy AndAlso (b.Key.Equals(folder, StringComparison.OrdinalIgnoreCase) OrElse b.Value.CopiesFrom.Equals(folder, StringComparison.OrdinalIgnoreCase))).Select(Function(b) b.Value)
     End Function
 
     ''' <summary>
@@ -64,6 +79,9 @@ Public Module Session
             If Not AskDialog.Ask(owner, Tr("Some files are still open"), Tr("Another program is using {0} files in this vault. Save your work there first; changes that are not saved yet would be lost.", m.Store.OpenFiles),
                                  Tr("Lock anyway"), Tr("Cancel"), danger:=True) Then Return False
         End If
+        For Each w In Working(folder).ToArray()
+            w.CloseNow()
+        Next
         Dim f As BrowseForm = Nothing
         If _browsers.TryGetValue(folder, f) Then f.CloseNow()
         _open.Remove(folder)

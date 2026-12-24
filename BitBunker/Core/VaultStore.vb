@@ -60,14 +60,16 @@ End Class
 
 ''' <summary>
 ''' A vault is a normal folder that holds only encrypted files:
-'''   vault.key        the random 256-bit main key, locked with the password (vault.key.bak = a copy)
-'''   index.N          names, sizes and dates: a snapshot followed by a journal of changes, all AES-256-GCM
+'''   vault.key        two random 256-bit main keys, each locked with its own password (vault.key.bak = a copy)
+'''   index.N, index2.N  one list for each main key: names, sizes and dates: a snapshot followed by a journal of changes, all AES-256-GCM
 '''   data\ab\abcd...  the contents, one file each, in 32 KB pieces: length (4) | nonce (12) | tag (16) | data
+''' One main key is for the user's files. The other is for the optional second password, or random and thrown away; the
+''' two look the same from outside, so there is never a mark that says which is which.
 ''' Every file has its own key (HKDF from the main key and the file's id). Changes to the file list go to the journal
 ''' at once, so a crash or a power cut leaves the last complete state. Thread-safe.
 ''' </summary>
 Public NotInheritable Class VaultStore
-    Implements IDisposable
+    Inherits FileStore
 
     Public Const KeyFile As String = "vault.key"
     Friend Const PieceSize As Integer = 32 * 1024
@@ -83,6 +85,7 @@ Public NotInheritable Class VaultStore
     Private ReadOnly _lock As New Object()
     Private ReadOnly _folder As String
     Private ReadOnly _master As Byte()
+    Private ReadOnly _area As Integer
     Private ReadOnly _indexAes As AesGcm
     Private ReadOnly _nodes As New Dictionary(Of Guid, VaultNode)
     Private ReadOnly _open As New HashSet(Of VaultNode)
@@ -96,20 +99,14 @@ Public NotInheritable Class VaultStore
     Private ReadOnly _unsynced As New HashSet(Of Guid)
     Private _disposed As Boolean
 
-    Public ReadOnly Property Root As VaultNode
-    Public Property IsReadOnly As Boolean
-    ''' <summary>Set when part of the file list could not be read; the vault then opens read-only.</summary>
-    Public Property Damaged As Boolean
-    Public Property LastUsed As DateTime = DateTime.UtcNow
-
-    Public ReadOnly Property Folder As String
+    Public Overrides ReadOnly Property Folder As String
         Get
             Return _folder
         End Get
     End Property
 
     ''' <summary>Files (not folders) some program has open right now.</summary>
-    Public ReadOnly Property OpenFiles As Integer
+    Public Overrides ReadOnly Property OpenFiles As Integer
         Get
             SyncLock _lock
                 Return _open.Where(Function(n) Not n.IsFolder).Count()
@@ -131,27 +128,30 @@ Public NotInheritable Class VaultStore
             Throw New IOException(Tr("Choose a new or an empty folder: {0}", folder))
         End If
         Directory.CreateDirectory(folder)
-        Dim master = RandomNumberGenerator.GetBytes(32)
-        Try
-            Using store As New VaultStore(folder, master, isNew:=True)
-            End Using
-            WriteKeyFiles(folder, master, password)
-            File.WriteAllText(Path.Combine(folder, "README.txt"),
-                "This folder is an encrypted BitBunker vault. Do not rename, move or delete the files in it by hand." & Environment.NewLine &
-                "Αυτός ο φάκελος είναι κρυπτογραφημένο θησαυροφυλάκιο του BitBunker. Μην αλλάζετε τα αρχεία του με το χέρι." & Environment.NewLine)
-        Finally
-            CryptographicOperations.ZeroMemory(master)
-        End Try
+        Using k As New Unlocked With {.Master = RandomNumberGenerator.GetBytes(32), .Area = RandomNumberGenerator.GetInt32(2)}
+            MakeEmptyList(folder, k.Master, k.Area)
+            MakeEmptyList(folder, RandomNumberGenerator.GetBytes(32), 1 - k.Area)
+            k.OtherSlot = RandomNumberGenerator.GetBytes(SlotSize)
+            WriteKeyFiles(folder, k, password)
+        End Using
+        File.WriteAllText(Path.Combine(folder, "README.txt"),
+            "This folder is an encrypted BitBunker vault. Do not rename, move or delete the files in it by hand." & Environment.NewLine &
+            "Αυτός ο φάκελος είναι κρυπτογραφημένη κρύπτη του BitBunker. Μην αλλάζετε τα αρχεία του με το χέρι." & Environment.NewLine)
+    End Sub
+
+    Private Shared Sub MakeEmptyList(folder As String, master As Byte(), area As Integer)
+        For Each old In Directory.GetFiles(folder, IndexName(area) & "*")
+            File.Delete(old)
+        Next
+        Using store As New VaultStore(folder, master, area, isNew:=True)
+        End Using
     End Sub
 
     Public Shared Function Open(folder As String, password As String, Optional readOnly_ As Boolean = False) As VaultStore
         folder = Path.GetFullPath(folder)
-        Dim master = ReadKey(folder, password)
-        Try
-            Return New VaultStore(folder, master, isNew:=False) With {.IsReadOnly = readOnly_}.CheckDamage()
-        Finally
-            CryptographicOperations.ZeroMemory(master)
-        End Try
+        Using k = ReadKey(folder, password)
+            Return New VaultStore(folder, k.Master, k.Area, isNew:=False) With {.IsReadOnly = readOnly_}.CheckDamage()
+        End Using
     End Function
 
     Private Function CheckDamage() As VaultStore
@@ -162,32 +162,110 @@ Public NotInheritable Class VaultStore
     ''' <summary>Only the lock on the main key changes, so this takes a moment even for a huge vault.</summary>
     Public Shared Sub ChangePassword(folder As String, oldPassword As String, newPassword As String)
         If String.IsNullOrEmpty(newPassword) Then Throw New ArgumentException(Tr("Type a password."))
-        Dim master = ReadKey(folder, oldPassword)
-        Try
-            WriteKeyFiles(folder, master, newPassword)
-        Finally
-            CryptographicOperations.ZeroMemory(master)
-        End Try
+        Using k = ReadKey(folder, oldPassword)
+            CheckUnused(k, newPassword)
+            WriteKeyFiles(folder, k, newPassword)
+        End Using
     End Sub
 
-    ' vault.key: "KVKY" | version (1) | rounds (4) | salt (32) | nonce (12) | tag (16) | locked key (32)
-    Private Shared Sub WriteKeyFiles(folder As String, master As Byte(), password As String)
-        Dim bytes(100) As Byte
-        KeyMagic.CopyTo(bytes, 0)
-        bytes(4) = 1
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(5), Passwords.Iterations)
-        RandomNumberGenerator.GetBytes(44).CopyTo(bytes, 9)
-        Dim kek = Passwords.DeriveKey(password, bytes.AsSpan(9, 32).ToArray(), Passwords.Iterations)
+    ''' <summary>
+    ''' A second password that opens other files in the same vault. If there is one already, only the password changes and its
+    ''' files stay. password must be the main one: a vault opened with the second password cannot tell that it is the second.
+    ''' </summary>
+    Public Shared Sub SetSecondPassword(folder As String, password As String, second As String)
+        If String.IsNullOrEmpty(second) Then Throw New ArgumentException(Tr("Type a password."))
+        folder = Path.GetFullPath(folder)
+        If password = second Then Throw New ArgumentException(Tr("The second password must be different from the main one."))
+        Using k = ReadKey(folder, password), other As New Unlocked With {.Area = 1 - k.Area}
+            If k.OtherMaster.AsSpan().ContainsAnyExcept(CByte(0)) Then
+                other.Master = CType(k.OtherMaster.Clone(), Byte())
+            Else
+                other.Master = RandomNumberGenerator.GetBytes(32)
+                MakeEmptyList(folder, other.Master, other.Area)
+                k.OtherMaster = CType(other.Master.Clone(), Byte())
+            End If
+            k.OtherSlot = Seal(other, second)
+            WriteKeyFiles(folder, k, password)
+        End Using
+    End Sub
+
+    Private Shared Sub CheckUnused(k As Unlocked, password As String)
+        Dim found = OpenSlot(k.OtherSlot, password, Passwords.Iterations)
+        If found Is Nothing Then Return
+        CryptographicOperations.ZeroMemory(found)
+        Throw New ArgumentException(Tr("Choose another password."))
+    End Sub
+
+    ''' <summary>What a password gives: the main key it opens and the other one's locked place.</summary>
+    Private NotInheritable Class Unlocked
+        Implements IDisposable
+        Public Master As Byte()
+        ''' <summary>The second password's main key; all zeros when there is none, and also when this is the second one.</summary>
+        Public OtherMaster As Byte() = New Byte(31) {}
+        ''' <summary>0 = first place in vault.key and "index.N", 1 = second place and "index2.N".</summary>
+        Public Area As Integer
+        Public OtherSlot As Byte()
+        Public Sub Dispose() Implements IDisposable.Dispose
+            If Master IsNot Nothing Then CryptographicOperations.ZeroMemory(Master)
+            CryptographicOperations.ZeroMemory(OtherMaster)
+        End Sub
+    End Class
+
+    ' vault.key: "KVKY" | version (1) | rounds (4) | two places of 124 bytes: salt (32) | nonce (12) | tag (16) | locked keys (64)
+    ' An unused place holds random bytes. Version 1 (test builds) had one place with a single key: salt | nonce | tag | key (32)
+    Private Const SlotSize As Integer = 124
+
+    Private Shared Function IndexName(area As Integer) As String
+        Return If(area = 0, "index.", "index2.")
+    End Function
+
+    Private Shared Function KeyHeader(version As Byte, rounds As Integer) As Byte()
+        Dim b(8) As Byte
+        KeyMagic.CopyTo(b, 0)
+        b(4) = version
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(5), rounds)
+        Return b
+    End Function
+
+    Private Shared Function Seal(k As Unlocked, password As String) As Byte()
+        Dim slot(SlotSize - 1) As Byte, keys = k.Master.Concat(k.OtherMaster).ToArray()
+        RandomNumberGenerator.GetBytes(44).CopyTo(slot, 0)
+        Dim salt = slot.AsSpan(0, 32).ToArray()
+        Dim kek = Passwords.DeriveKey(password, salt, Passwords.Iterations)
         Try
-            Dim tag(15) As Byte, sealed(31) As Byte
+            Dim tag(15) As Byte, sealed(63) As Byte
             Using aes As New AesGcm(kek, 16)
-                aes.Encrypt(bytes.AsSpan(41, 12).ToArray(), master, sealed, tag, bytes.AsSpan(0, 41).ToArray())
+                aes.Encrypt(slot.AsSpan(32, 12).ToArray(), keys, sealed, tag, KeyHeader(2, Passwords.Iterations).Concat(salt).ToArray())
             End Using
-            tag.CopyTo(bytes, 53)
-            sealed.CopyTo(bytes, 69)
+            tag.CopyTo(slot, 44)
+            sealed.CopyTo(slot, 60)
+            Return slot
+        Finally
+            CryptographicOperations.ZeroMemory(kek)
+            CryptographicOperations.ZeroMemory(keys)
+        End Try
+    End Function
+
+    ''' <summary>The keys in one place of the key file, or Nothing when the password does not open it.</summary>
+    Private Shared Function OpenSlot(slot As Byte(), password As String, rounds As Integer) As Byte()
+        Dim salt = slot.AsSpan(0, 32).ToArray(), keys(slot.Length - 61) As Byte
+        Dim kek = Passwords.DeriveKey(password, salt, rounds)
+        Try
+            Using aes As New AesGcm(kek, 16)
+                aes.Decrypt(slot.AsSpan(32, 12).ToArray(), slot.AsSpan(60).ToArray(), slot.AsSpan(44, 16).ToArray(), keys,
+                            KeyHeader(If(slot.Length = SlotSize, CByte(2), CByte(1)), rounds).Concat(salt).ToArray())
+            End Using
+            Return keys
+        Catch ex As AuthenticationTagMismatchException
+            Return Nothing
         Finally
             CryptographicOperations.ZeroMemory(kek)
         End Try
+    End Function
+
+    Private Shared Sub WriteKeyFiles(folder As String, k As Unlocked, password As String)
+        Dim mine = Seal(k, password)
+        Dim bytes = KeyHeader(2, Passwords.Iterations).Concat(If(k.Area = 0, mine, k.OtherSlot)).Concat(If(k.Area = 0, k.OtherSlot, mine)).ToArray()
         For Each name In {KeyFile, KeyFile & ".bak"}
             Dim temp = Path.Combine(folder, name & ".new")
             Using fs As New FileStream(temp, FileMode.Create, FileAccess.Write)
@@ -198,40 +276,42 @@ Public NotInheritable Class VaultStore
         Next
     End Sub
 
-    Private Shared Function ReadKey(folder As String, password As String) As Byte()
+    Private Shared Function ReadKey(folder As String, password As String) As Unlocked
         If Not IsVault(folder) Then Throw New VaultException(Tr("There is no BitBunker vault in this folder: {0}", folder))
         If String.IsNullOrEmpty(password) Then Throw New ArgumentException(Tr("Type a password."))
-        Dim wrong = False
+        Dim tried As Byte() = Nothing
         For Each name In {KeyFile, KeyFile & ".bak"}
             Dim file_ = Path.Combine(folder, name)
             If Not File.Exists(file_) Then Continue For
             Dim b = File.ReadAllBytes(file_)
-            If b.Length <> 101 OrElse Not b.AsSpan(0, 4).SequenceEqual(KeyMagic) OrElse b(4) <> 1 Then Continue For
+            If tried IsNot Nothing AndAlso b.AsSpan().SequenceEqual(tried) Then Continue For
+            If b.Length < 9 OrElse Not b.AsSpan(0, 4).SequenceEqual(KeyMagic) Then Continue For
+            If Not (b(4) = 1 AndAlso b.Length = 101) AndAlso Not (b(4) = 2 AndAlso b.Length = 9 + 2 * SlotSize) Then Continue For
             Dim rounds = BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(5))
             If rounds < Passwords.Iterations OrElse rounds > Passwords.MaxIterations Then Continue For
-            Dim kek = Passwords.DeriveKey(password, b.AsSpan(9, 32).ToArray(), rounds)
-            Try
-                Dim master(31) As Byte
-                Using aes As New AesGcm(kek, 16)
-                    aes.Decrypt(b.AsSpan(41, 12).ToArray(), b.AsSpan(69, 32).ToArray(), b.AsSpan(53, 16).ToArray(), master, b.AsSpan(0, 41).ToArray())
-                End Using
-                Return master
-            Catch ex As AuthenticationTagMismatchException
-                wrong = True
-            Finally
-                CryptographicOperations.ZeroMemory(kek)
-            End Try
+            tried = b
+            Dim places = If(b(4) = 1, {b.Skip(9).ToArray()}, {b.Skip(9).Take(SlotSize).ToArray(), b.Skip(9 + SlotSize).ToArray()})
+            For area = 0 To places.Length - 1
+                Dim keys = OpenSlot(places(area), password, rounds)
+                If keys Is Nothing Then Continue For
+                Dim k As New Unlocked With {.Master = keys.Take(32).ToArray(), .Area = area}
+                If keys.Length = 64 Then keys.AsSpan(32).CopyTo(k.OtherMaster)
+                k.OtherSlot = If(places.Length = 2, places(1 - area), RandomNumberGenerator.GetBytes(SlotSize))
+                CryptographicOperations.ZeroMemory(keys)
+                Return k
+            Next
         Next
-        If wrong Then Throw New CryptographicException(Tr("Wrong password."))
+        If tried IsNot Nothing Then Throw New CryptographicException(Tr("Wrong password."))
         Throw New VaultException(Tr("The vault's key file is damaged."))
     End Function
 
-    Private Sub New(folder As String, master As Byte(), isNew As Boolean)
+    Private Sub New(folder As String, master As Byte(), area As Integer, isNew As Boolean)
+        MyBase.New(New VaultNode With {.Id = Guid.Empty, .IsFolder = True, .Attributes = FileAttributeDirectory, ._children = NewChildren(),
+                                       .Created = DateTime.UtcNow.ToFileTimeUtc(), .Modified = .Created, .Accessed = .Created})
         _folder = folder
+        _area = area
         _master = CType(master.Clone(), Byte())
         _indexAes = New AesGcm(HKDF.DeriveKey(HashAlgorithmName.SHA256, _master, 32, Encoding.ASCII.GetBytes("index")), 16)
-        Root = New VaultNode With {.Id = Guid.Empty, .IsFolder = True, .Attributes = FileAttributeDirectory, ._children = NewChildren(),
-                                   .Created = DateTime.UtcNow.ToFileTimeUtc(), .Modified = .Created, .Accessed = .Created}
         _nodes(Root.Id) = Root
         Try
             _lockFile = New FileStream(Path.Combine(folder, "vault.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose)
@@ -264,7 +344,7 @@ Public NotInheritable Class VaultStore
     ' Inside a record: 1 = add/change a file, 2 = delete, 3 = end of the snapshot (with the number of files)
 
     Private Function IndexPath(generation As Long) As String
-        Return Path.Combine(_folder, "index." & generation.ToString(Globalization.CultureInfo.InvariantCulture))
+        Return Path.Combine(_folder, IndexName(_area) & generation.ToString(Globalization.CultureInfo.InvariantCulture))
     End Function
 
     Private Shared Function RecordContext(generation As Long, sequence As Long) As Byte()
@@ -330,7 +410,7 @@ Public NotInheritable Class VaultStore
 
     ''' <summary>Writes a fresh, complete file list as the given generation and removes the older one.</summary>
     Private Sub WriteSnapshot(generation As Long)
-        Dim temp = Path.Combine(_folder, "index.new")
+        Dim temp = Path.Combine(_folder, IndexName(_area) & "new")
         Dim fs As New FileStream(temp, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1 << 16)
         Dim seq As Long = 0
         Try
@@ -381,7 +461,7 @@ Public NotInheritable Class VaultStore
     End Sub
 
     Private Sub LoadIndex()
-        Dim generations = Directory.GetFiles(_folder, "index.*").
+        Dim generations = Directory.GetFiles(_folder, IndexName(_area) & "*").
             Select(Function(f)
                        Dim g As Long
                        Return If(Long.TryParse(Path.GetExtension(f).TrimStart("."c), Globalization.NumberStyles.None, Globalization.CultureInfo.InvariantCulture, g), g, 0L)
@@ -628,7 +708,7 @@ Public NotInheritable Class VaultStore
     End Sub
 
     ''' <summary>A file or folder by path ("\Photos\a.jpg"; upper/lower case does not matter), or Nothing.</summary>
-    Public Function Find(path_ As String) As VaultNode
+    Public Overrides Function Find(path_ As String) As VaultNode
         SyncLock _lock
             Begin()
             Dim n = Root
@@ -639,7 +719,7 @@ Public NotInheritable Class VaultStore
         End SyncLock
     End Function
 
-    Public Function List(folder As VaultNode) As VaultNode()
+    Public Overrides Function List(folder As VaultNode) As VaultNode()
         SyncLock _lock
             Begin()
             Return folder.Children.Values.ToArray()
@@ -653,7 +733,7 @@ Public NotInheritable Class VaultStore
         name = p.Substring(i + 1)
     End Sub
 
-    Public Function CreateNode(path_ As String, isFolder As Boolean, Optional attributes As UInteger = 0) As VaultNode
+    Public Overrides Function CreateNode(path_ As String, isFolder As Boolean, Optional attributes As UInteger = 0) As VaultNode
         SyncLock _lock
             Begin(writing:=True)
             Dim parentPath = "", name = ""
@@ -680,7 +760,7 @@ Public NotInheritable Class VaultStore
     End Sub
 
     ''' <summary>Every OpenNode needs a CloseNode.</summary>
-    Public Sub OpenNode(n As VaultNode)
+    Public Overrides Sub OpenNode(n As VaultNode)
         SyncLock _lock
             Begin()
             n.Handles_ += 1
@@ -688,7 +768,7 @@ Public NotInheritable Class VaultStore
         End SyncLock
     End Sub
 
-    Public Sub CloseNode(n As VaultNode)
+    Public Overrides Sub CloseNode(n As VaultNode)
         SyncLock _lock
             If _disposed Then Return
             n.Handles_ -= 1
@@ -719,7 +799,7 @@ Public NotInheritable Class VaultStore
         If n.ChunkDirty OrElse n.MetaDirty Then LogNode(n)
     End Sub
 
-    Public Function Read(n As VaultNode, offset As Long, buffer As Byte(), start As Integer, count As Integer) As Integer
+    Public Overrides Function Read(n As VaultNode, offset As Long, buffer As Byte(), start As Integer, count As Integer) As Integer
         SyncLock _lock
             Begin()
             If offset < 0 Then Throw New ArgumentOutOfRangeException(NameOf(offset))
@@ -743,7 +823,7 @@ Public NotInheritable Class VaultStore
     End Function
 
     ''' <summary>Writes at an offset; the file grows as needed.</summary>
-    Public Sub Write(n As VaultNode, offset As Long, buffer As Byte(), start As Integer, count As Integer)
+    Public Overrides Sub Write(n As VaultNode, offset As Long, buffer As Byte(), start As Integer, count As Integer)
         SyncLock _lock
             Begin(writing:=True)
             If offset < 0 Then Throw New ArgumentOutOfRangeException(NameOf(offset))
@@ -754,7 +834,7 @@ Public NotInheritable Class VaultStore
         End SyncLock
     End Sub
 
-    Public Sub Append(n As VaultNode, buffer As Byte(), start As Integer, count As Integer)
+    Public Overrides Sub Append(n As VaultNode, buffer As Byte(), start As Integer, count As Integer)
         SyncLock _lock
             Write(n, n.Size, buffer, start, count)
         End SyncLock
@@ -790,7 +870,7 @@ Public NotInheritable Class VaultStore
         End While
     End Sub
 
-    Public Sub SetSize(n As VaultNode, size As Long)
+    Public Overrides Sub SetSize(n As VaultNode, size As Long)
         SyncLock _lock
             Begin(writing:=True)
             If size < 0 Then Throw New ArgumentOutOfRangeException(NameOf(size))
@@ -819,7 +899,7 @@ Public NotInheritable Class VaultStore
     End Sub
 
     ''' <summary>Nothing = leave as it is. Times are FILETIME values.</summary>
-    Public Sub SetInfo(n As VaultNode, attributes As UInteger?, created As Long?, modified As Long?, Optional accessed As Long? = Nothing)
+    Public Overrides Sub SetInfo(n As VaultNode, attributes As UInteger?, created As Long?, modified As Long?, Optional accessed As Long? = Nothing)
         SyncLock _lock
             Begin(writing:=True)
             If accessed.HasValue Then n.Accessed = accessed.Value
@@ -833,7 +913,7 @@ Public NotInheritable Class VaultStore
     End Sub
 
     ''' <summary>Deletes a file or an empty folder. A file that is still open keeps working until it is closed.</summary>
-    Public Sub Delete(n As VaultNode)
+    Public Overrides Sub Delete(n As VaultNode)
         SyncLock _lock
             Begin(writing:=True)
             If n Is Root Then Throw New UnauthorizedAccessException()
@@ -865,7 +945,7 @@ Public NotInheritable Class VaultStore
         End Try
     End Sub
 
-    Public Sub DeleteTree(n As VaultNode)
+    Public Overrides Sub DeleteTree(n As VaultNode)
         SyncLock _lock
             If n.IsFolder Then
                 For Each child In n.Children.Values.ToArray()
@@ -876,7 +956,7 @@ Public NotInheritable Class VaultStore
         End SyncLock
     End Sub
 
-    Public Sub Rename(n As VaultNode, newPath As String, replace As Boolean)
+    Public Overrides Sub Rename(n As VaultNode, newPath As String, replace As Boolean)
         SyncLock _lock
             Begin(writing:=True)
             If n Is Root Then Throw New UnauthorizedAccessException()
@@ -921,7 +1001,7 @@ Public NotInheritable Class VaultStore
         End SyncLock
     End Sub
 
-    Public Sub Flush(n As VaultNode)
+    Public Overrides Sub Flush(n As VaultNode)
         SyncLock _lock
             Begin()
             SaveNode(n)
@@ -956,7 +1036,7 @@ Public NotInheritable Class VaultStore
     End Sub
 
     ''' <summary>Called every few seconds: everything written so far reaches the disk. Contents first, then the list.</summary>
-    Public Sub Sync()
+    Public Overrides Sub Sync()
         SyncLock _lock
             If _disposed OrElse IsReadOnly Then Return
             For Each n In _open.ToArray()
@@ -969,19 +1049,7 @@ Public NotInheritable Class VaultStore
         End SyncLock
     End Sub
 
-    Public Function Totals() As (Files As Integer, Folders As Integer, Bytes As Long)
-        SyncLock _lock
-            Dim files = 0, folders = 0, bytes = 0L
-            For Each n In _nodes.Values
-                If n Is Root Then Continue For
-                If n.IsFolder Then folders += 1 Else files += 1
-                bytes += n.Size
-            Next
-            Return (files, folders, bytes)
-        End SyncLock
-    End Function
-
-    Public Sub Dispose() Implements IDisposable.Dispose
+    Public Overrides Sub Dispose()
         SyncLock _lock
             If _disposed Then Return
             Dim problem As Exception = Nothing
@@ -1068,6 +1136,54 @@ Public NotInheritable Class VaultStore
         End Using
     End Sub
 
+    ''' <summary>Copies a file or folder from another open store straight into this vault; nothing is written unencrypted.</summary>
+    Public Sub ImportFrom(source As FileStore, n As VaultNode, target As VaultNode, progress As IProgress(Of Long), token As CancellationToken)
+        Dim done = 0L
+        ImportNode(source, n, target, progress, token, done)
+        Sync()
+    End Sub
+
+    Private Sub ImportNode(source As FileStore, n As VaultNode, target As VaultNode, progress As IProgress(Of Long), token As CancellationToken, ByRef done As Long)
+        token.ThrowIfCancellationRequested()
+        Dim path_ = target.FullPath.TrimEnd("\"c) & "\" & FreeName(target, n.Name)
+        If n.IsFolder Then
+            Dim folder = CreateNode(path_, True)
+            For Each child In source.List(n)
+                ImportNode(source, child, folder, progress, token, done)
+            Next
+            SetInfo(folder, Nothing, n.Created, n.Modified)
+            Return
+        End If
+        Dim copy = CreateNode(path_, False), complete = False
+        Try
+            source.OpenNode(n)
+            Try
+                OpenNode(copy)
+                Try
+                    Dim buffer((1 << 20) - 1) As Byte, pos = 0L
+                    Dim got = source.Read(n, pos, buffer, 0, buffer.Length)
+                    While got > 0
+                        token.ThrowIfCancellationRequested()
+                        Write(copy, pos, buffer, 0, got)
+                        pos += got
+                        done += got
+                        progress?.Report(done)
+                        got = source.Read(n, pos, buffer, 0, buffer.Length)
+                    End While
+                    If pos <> n.Size Then Throw New EndOfStreamException()
+                    SetInfo(copy, Nothing, n.Created, n.Modified)
+                Finally
+                    CloseNode(copy)
+                End Try
+            Finally
+                source.CloseNode(n)
+            End Try
+            complete = True
+        Finally
+            If Not complete Then Delete(copy)      ' no half files
+        End Try
+    End Sub
+
     Private Function FreeName(target As VaultNode, name As String) As String
         SyncLock _lock
             If Not target.Children.ContainsKey(name) Then Return name
@@ -1078,55 +1194,4 @@ Public NotInheritable Class VaultStore
             Return Path.GetFileNameWithoutExtension(name) & " (" & i & ")" & Path.GetExtension(name)
         End SyncLock
     End Function
-
-    ''' <summary>Copies a file or folder out of the vault into a folder on the disk; never overwrites.</summary>
-    Public Sub Export(n As VaultNode, targetFolder As String, progress As IProgress(Of Long), token As CancellationToken)
-        Dim done = 0L
-        ExportInto(n, targetFolder, progress, token, done)
-    End Sub
-
-    Private Sub ExportInto(n As VaultNode, targetFolder As String, progress As IProgress(Of Long), token As CancellationToken, ByRef done As Long)
-        token.ThrowIfCancellationRequested()
-        Dim dest = Path.Combine(targetFolder, n.Name), i = 2
-        While File.Exists(dest) OrElse Directory.Exists(dest)
-            dest = Path.Combine(targetFolder, Path.GetFileNameWithoutExtension(n.Name) & " (" & i & ")" & Path.GetExtension(n.Name))
-            i += 1
-        End While
-        If n.IsFolder Then
-            Directory.CreateDirectory(dest)
-            For Each child In List(n)
-                ExportInto(child, dest, progress, token, done)
-            Next
-            Directory.SetLastWriteTimeUtc(dest, DateTime.FromFileTimeUtc(n.Modified))
-        Else
-            Dim complete = False
-            Try
-                OpenNode(n)
-                Try
-                    Using fs As New FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1)
-                        Dim buffer((1 << 20) - 1) As Byte, pos = 0L
-                        Dim got = Read(n, pos, buffer, 0, buffer.Length)
-                        While got > 0
-                            token.ThrowIfCancellationRequested()
-                            fs.Write(buffer, 0, got)
-                            pos += got
-                            done += got
-                            progress?.Report(done)
-                            got = Read(n, pos, buffer, 0, buffer.Length)
-                        End While
-                    End Using
-                Finally
-                    CloseNode(n)
-                End Try
-                File.SetLastWriteTimeUtc(dest, DateTime.FromFileTimeUtc(n.Modified))
-                complete = True
-            Finally
-                If Not complete AndAlso File.Exists(dest) Then File.Delete(dest)
-            End Try
-        End If
-        If OperatingSystem.IsWindows() Then
-            Dim keep = CType(n.Attributes, FileAttributes) And (FileAttributes.Hidden Or FileAttributes.System Or FileAttributes.ReadOnly)
-            If keep <> 0 Then File.SetAttributes(dest, File.GetAttributes(dest) Or keep)
-        End If
-    End Sub
 End Class

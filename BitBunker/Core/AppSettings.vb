@@ -20,6 +20,8 @@ Public Class AppSettings
     Public Property IdleMinutes As Integer = 0
     Public Property LockOnSleep As Boolean = True
     Public Property LockOnWinLock As Boolean = False
+    ''' <summary>Locks everything from anywhere, e.g. "Ctrl+Alt+L"; "" = off.</summary>
+    Public Property LockKey As String = "Ctrl+Alt+L"
     Public Property Vaults As New List(Of KnownVault)
 
     Private Shared _current As AppSettings

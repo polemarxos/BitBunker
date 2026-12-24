@@ -16,8 +16,12 @@ Public Class MainForm
     Private ReadOnly _tray As New NotifyIcon With {.Text = "BitBunker"}
     Private ReadOnly _timer As New Timer With {.Interval = 15000}
     Private _quitting As Boolean
+    Private _startHidden As Boolean
+    Private _exit As Boolean
+    Private _told As Boolean
 
-    Public Sub New()
+    Public Sub New(Optional startHidden As Boolean = False)
+        _startHidden = startHidden
         Text = "BitBunker"
         AutoScaleMode = AutoScaleMode.None
         Icon = Theme.AppIcon(32)
@@ -31,6 +35,7 @@ Public Class MainForm
         AddHandler Session.Changed, AddressOf SessionChanged
         AddHandler _timer.Tick, Sub() Session.LockIdle(AppSettings.Current.IdleMinutes)
         _timer.Start()
+        _tray.Visible = startHidden
         AddHandler SystemEvents.PowerModeChanged, AddressOf PowerChanged
         AddHandler SystemEvents.SessionSwitch, AddressOf WindowsLocked
     End Sub
@@ -78,13 +83,67 @@ Public Class MainForm
         If IsHandleCreated Then Theme.TitleBar(Me)
 
         Dim menu = Menus.Make()
-        Menus.Add(menu, Tr("Open BitBunker"), Sub() Restore())
-        Menus.Add(menu, Tr("Lock all drives"), Sub() Session.LockAll(Me, ask:=True))
-        Menus.Add(menu, Tr("Exit"), Sub()
-                                        Restore()
-                                        Close()
-                                    End Sub)
+        FillTrayMenu(menu)
+        AddHandler menu.Opening, Sub() FillTrayMenu(menu)
         _tray.ContextMenuStrip = menu
+    End Sub
+
+    Private Sub FillTrayMenu(menu As ContextMenuStrip)
+        menu.Items.Clear()
+        Menus.Add(menu, Tr("Open BitBunker"), Sub() Restore())
+        For Each known In AppSettings.Current.Vaults.Take(12)
+            Dim vault_ = known
+            Dim item = Menus.Add(menu, Tr("Open {0}", VaultsPage.TitleOf(known.Folder)), Sub()
+                                                                                             If Session.Find(vault_.Folder) Is Nothing Then Restore()
+                                                                                             Go(0)
+                                                                                             DirectCast(_pages(0), VaultsPage).OpenKnown(vault_)
+                                                                                         End Sub)
+            item.Checked = Session.Find(known.Folder) IsNot Nothing
+            item.Enabled = item.Checked OrElse VaultStore.IsVault(known.Folder) OrElse SecFolder.IsSecFolder(known.Folder)
+        Next
+        Menus.Add(menu, Tr("Lock all drives"), Sub() Session.LockAll(Me, ask:=True)).Enabled = Session.Count > 0
+        Menus.Add(menu, Tr("Exit"), Sub()
+                                        _exit = True
+                                        If Session.Count > 0 OrElse PageBusy() Then Restore()
+                                        Close()
+                                        _exit = False
+                                    End Sub)
+    End Sub
+
+    ''' <summary>The icon is there while the window is hidden, and always when the app starts with Windows.</summary>
+    Private Sub ShowTray()
+        _tray.Visible = Not Visible OrElse Startup.IsOn()
+    End Sub
+
+    Protected Overrides Sub SetVisibleCore(value As Boolean)
+        If _startHidden Then
+            _startHidden = False
+            If Not IsHandleCreated Then CreateHandle()
+            value = False
+        End If
+        MyBase.SetVisibleCore(value)
+    End Sub
+
+    Protected Overrides Sub OnVisibleChanged(e As EventArgs)
+        MyBase.OnVisibleChanged(e)
+        If Not _quitting AndAlso Not Disposing AndAlso Not IsDisposed Then ShowTray()
+    End Sub
+
+    Protected Overrides Sub WndProc(ByRef m As Message)
+        If m.Msg = LockKey.Message Then
+            LockNow()
+        ElseIf m.Msg = Program.ShowMessage AndAlso Program.ShowMessage <> 0 Then
+            Restore()
+        End If
+        MyBase.WndProc(m)
+    End Sub
+
+    ''' <summary>The lock key: everything at once, without questions.</summary>
+    Private Sub LockNow()
+        If Session.Count = 0 Then Return
+        Log.Write("Lock key pressed")
+        Session.LockAll(Nothing, ask:=False, force:=True)
+        If Not Visible Then _tray.ShowBalloonTip(3000, "BitBunker", Tr("Everything is locked."), ToolTipIcon.Info)
     End Sub
 
     Private Class SideLabel
@@ -155,6 +214,7 @@ Public Class MainForm
     Protected Overrides Sub OnHandleCreated(e As EventArgs)
         MyBase.OnHandleCreated(e)
         Theme.TitleBar(Me)
+        LockKey.Attach(Handle)
     End Sub
 
     Private Sub SessionChanged()
@@ -169,7 +229,7 @@ Public Class MainForm
         Show()
         If WindowState = FormWindowState.Minimized Then WindowState = FormWindowState.Normal
         Activate()
-        _tray.Visible = False
+        ShowTray()
     End Sub
 
     Private Sub AutoLock(reason As String)
@@ -208,12 +268,19 @@ Public Class MainForm
             If AskDialog.Ask(Me, Tr("Some vaults are open"), Tr("Lock them and exit, or keep BitBunker next to the clock with the vaults open?"), Tr("Lock and exit"), Tr("Keep them open")) Then
                 If Session.LockAll(Me, ask:=True) > 0 Then e.Cancel = True
             Else
-                e.Cancel = True
-                Hide()
-                _tray.Visible = True
-                _tray.ShowBalloonTip(4000, "BitBunker", Tr("BitBunker is here. Double-click to open it."), ToolTipIcon.Info)
+                ToTray(e)
             End If
+        ElseIf Not _exit AndAlso e.CloseReason = CloseReason.UserClosing AndAlso Startup.IsOn() Then
+            ToTray(e)
         End If
+    End Sub
+
+    Private Sub ToTray(e As FormClosingEventArgs)
+        e.Cancel = True
+        Hide()
+        ShowTray()
+        If Not _told Then _tray.ShowBalloonTip(4000, "BitBunker", Tr("BitBunker is here. Double-click to open it."), ToolTipIcon.Info)
+        _told = True
     End Sub
 
     Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)

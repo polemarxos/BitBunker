@@ -21,12 +21,12 @@ Public NotInheritable Class VaultDrive
     Private Const DirectoryAttribute As UInteger = &H10UI
     Private Const CrcError As Integer = &HC000003F
 
-    Private ReadOnly _store As VaultStore
+    Private ReadOnly _store As FileStore
     Private ReadOnly _security As Byte()
     Private ReadOnly _created As ULong = CULng(DateTime.UtcNow.ToFileTimeUtc())
     Private _label As String
 
-    Public Sub New(store As VaultStore, label As String)
+    Public Sub New(store As FileStore, label As String)
         _store = store
         _label = If(label.Length > 32, label.Substring(0, 32), label)
         ' only this Windows user, administrators and Windows itself may look into the drive

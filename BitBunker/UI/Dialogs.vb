@@ -156,15 +156,15 @@ Public Class NewPasswordDialog
     Private ReadOnly _b As New Field(Tr("Again"), True)
     Private _working As Boolean
 
-    Public Sub New(title As String, text_ As String, button As String, askOld As Boolean, work As Action(Of String, String))
+    Public Sub New(title As String, text_ As String, button As String, askOld As Boolean, work As Action(Of String, String), Optional oldLabel As String = "", Optional newLabel As String = "")
         MyBase.New(title, 460)
         Dim ok As New FlatButton(button, Look.Primary), no As New FlatButton(Tr("Cancel")), bar As New StrengthBar()
         Content.AddAll(New TextLine(text_, Theme.Small, True))
         If askOld Then
             _old = New Field(Tr("Current password"), True)
-            Content.AddAll(Labeled(Tr("Current password"), _old))
+            Content.AddAll(Labeled(If(oldLabel = "", Tr("Current password"), oldLabel), _old))
         End If
-        Content.AddAll(Labeled(Tr("New password"), _a), bar, Labeled(Tr("Again"), _b),
+        Content.AddAll(Labeled(If(newLabel = "", Tr("New password"), newLabel), _a), bar, Labeled(Tr("Again"), _b),
                        New TextLine(Tr("If you forget the password, nobody can open the files again."), Theme.Small, True))
         AddHandler _a.Box.TextChanged, Sub() bar.Rate(_a.Value)
         Finish(ok, no)

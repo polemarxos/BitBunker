@@ -6,15 +6,18 @@ Imports System.Windows.Forms
 
 Public Module Program
 
-    <DllImport("user32.dll")>
-    Private Function ShowWindow(hWnd As IntPtr, command As Integer) As Boolean
-    End Function
-    <DllImport("user32.dll")>
-    Private Function SetForegroundWindow(hWnd As IntPtr) As Boolean
-    End Function
     <DllImport("user32.dll", CharSet:=CharSet.Unicode)>
-    Private Function FindWindow(className As String, title As String) As IntPtr
+    Private Function RegisterWindowMessage(name As String) As Integer
     End Function
+    <DllImport("user32.dll")>
+    Private Function PostMessage(hWnd As IntPtr, message As Integer, w As IntPtr, l As IntPtr) As Boolean
+    End Function
+    <DllImport("user32.dll")>
+    Private Function AllowSetForegroundWindow(process As Integer) As Boolean
+    End Function
+
+    ''' <summary>Sent by a second start of the app: the first one shows its window.</summary>
+    Public ReadOnly ShowMessage As Integer = RegisterWindowMessage("BitBunker_Show")
 
     <STAThread>
     Public Function Main(args As String()) As Integer
@@ -29,10 +32,9 @@ Public Module Program
         Dim first As Boolean
         Using single_ As New Mutex(True, "BitBunker_SingleInstance", first)
             If Not first Then
-                Dim w = FindWindow(Nothing, "BitBunker")
-                If w <> IntPtr.Zero Then
-                    ShowWindow(w, 9)
-                    SetForegroundWindow(w)
+                If Not args.Contains("--tray") Then
+                    AllowSetForegroundWindow(-1)
+                    PostMessage(New IntPtr(&HFFFF), ShowMessage, IntPtr.Zero, IntPtr.Zero)      ' to all windows; only ours knows it
                 End If
                 Return 0
             End If
@@ -42,8 +44,9 @@ Public Module Program
             Lang.Init(AppSettings.Current.Language)
             Theme.Init(AppSettings.Current.Theme)
             Log.Write("Started BitBunker " & GetType(Program).Assembly.GetName().Version.ToString(3))
-            Dim form As New MainForm()
-            If args.Length > 0 Then AddHandler form.Shown, Sub() form.OpenArgument(args(0))
+            Startup.Refresh()
+            Dim form As New MainForm(startHidden:=args.Contains("--tray"))
+            If args.Length > 0 AndAlso args(0) <> "--tray" Then AddHandler form.Shown, Sub() form.OpenArgument(args(0))
             Application.Run(form)
             Session.LockAll(Nothing, ask:=False, force:=True)
         End Using

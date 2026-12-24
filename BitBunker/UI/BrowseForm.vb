@@ -10,7 +10,7 @@ Imports System.Windows.Forms
 Public Class BrowseForm
     Inherits Form
 
-    Private ReadOnly _store As VaultStore
+    Private ReadOnly _store As FileStore
     Private _folder As VaultNode
     Private ReadOnly _list As New SmoothList()
     Private ReadOnly _path As New TextLine("", Theme.Bold) With {.OneLine = True}
@@ -26,6 +26,9 @@ Public Class BrowseForm
     Private ReadOnly _tools As Row, _where As Row, _foot As Row
     Private _source As CancellationTokenSource
     Private _force As Boolean
+    Private _work As Task
+    ''' <summary>The other folder a running copy reads from, or "".</summary>
+    Public Property CopiesFrom As String = ""
     Private _sort As Integer = 0
     Private _descending As Boolean
 
@@ -37,7 +40,7 @@ Public Class BrowseForm
         End Sub
     End Class
 
-    Public Sub New(store As VaultStore)
+    Public Sub New(store As FileStore)
         _store = store
         _folder = store.Root
         Text = Path.GetFileName(store.Folder) & " – BitBunker"
@@ -143,6 +146,11 @@ Public Class BrowseForm
     Public Sub CloseNow()
         _force = True
         _source?.Cancel()
+        ' the copy stops at its next piece and removes the half file, while the vault is still open
+        Try
+            _work?.Wait(5000)
+        Catch ex As AggregateException
+        End Try
         Close()
     End Sub
 
@@ -221,7 +229,7 @@ Public Class BrowseForm
         _list.Items.AddRange(items.Select(Function(n) New ListViewItem({n.Name, If(n.IsFolder, "", Fmt.Bytes(n.Size)), DateTime.FromFileTimeUtc(Math.Max(0, n.Modified)).ToLocalTime().ToString("g")}, If(n.IsFolder, "folder", "file")) With {.Tag = n, .Selected = selected_.Contains(n)}).ToArray())
         _list.EndUpdate()
         _path.Say(Path.GetFileName(_store.Folder) & If(_folder.Parent Is Nothing, "", _folder.FullPath.Replace("\", "  ›  ")))
-        _status.Say(If(_list.Items.Count = 0, Tr("This folder is empty. Drop files here to add them."), Tr("{0} items", _list.Items.Count)), Color.Empty)
+        _status.Say(If(_list.Items.Count = 0 AndAlso Not _store.IsReadOnly, Tr("This folder is empty. Drop files here to add them."), Tr("{0} items", _list.Items.Count)), Color.Empty)
         RefreshButtons()
     End Sub
 
@@ -274,7 +282,8 @@ Public Class BrowseForm
                                                       _bar.Value = If(size <= 0, 0, done / size)
                                                       _status.Say(Tr("{0} of {1}", Fmt.Bytes(Math.Min(done, size)), Fmt.Bytes(size)))
                                                   End Sub)
-            Await Task.Run(Sub() work(progress, token))
+            _work = Task.Run(Sub() work(progress, token))
+            Await _work
             message = doneText() : color_ = Theme.Good
         Catch ex As OperationCanceledException
             message = Tr("Cancelled. What was already copied stays.") : color_ = Theme.Warn
@@ -284,6 +293,8 @@ Public Class BrowseForm
         Finally
             _source.Dispose()
             _source = Nothing
+            _work = Nothing
+            CopiesFrom = ""
         End Try
         If IsDisposed OrElse _force Then Return
         Reload()
@@ -297,7 +308,7 @@ Public Class BrowseForm
                       Dim before = 0L
                       For Each f In files
                           Dim last = before
-                          _store.Import(f, target, New Relay(Sub(d)
+                          DirectCast(_store, VaultStore).Import(f, target, New Relay(Sub(d)
                                                                  last = before + d
                                                                  p.Report(last)
                                                              End Sub), t, skipped)
@@ -305,6 +316,31 @@ Public Class BrowseForm
                       Next
                   End Sub,
                   Function() Tr("Added. The originals are still where they were, unencrypted.") & If(skipped.Count > 0, " " & Tr("{0} links were left out.", skipped.Count), ""))
+    End Function
+
+    Friend Async Function BringFrom(other As FileStore) As Task
+        If IsBusy Then Return
+        Dim vault = DirectCast(_store, VaultStore), size = other.Totals().Bytes
+        CopiesFrom = other.Folder
+        Await Job(Function() size,
+                  Sub(p, t)
+                      JobCard.CheckSpace(vault.Folder, size)
+                      Dim name_ = VaultsPage.TitleOf(other.Folder), free = name_, i = 2
+                      While vault.Find("\" & free) IsNot Nothing
+                          free = name_ & " (" & i & ")"
+                          i += 1
+                      End While
+                      Dim target = vault.CreateNode("\" & free, True), before = 0L
+                      For Each n In other.List(other.Root)
+                          Dim last = before
+                          vault.ImportFrom(other, n, target, New Relay(Sub(d)
+                                                                           last = before + d
+                                                                           p.Report(last)
+                                                                       End Sub), t)
+                          before = last
+                      Next
+                  End Sub,
+                  Function() Tr("Copied into the vault. The .sec folder is still where it was."))
     End Function
 
     Friend Async Function CopyOut(folder As String) As Task
