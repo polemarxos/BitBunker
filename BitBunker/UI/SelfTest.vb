@@ -100,6 +100,7 @@ Public Module SelfTest
                     Check(where, False, "overlaps " & d.GetType().Name & " """ & d.Text & """")
                 End If
             Next
+            If TypeOf c Is Page AndAlso DirectCast(c, Page).HorizontalScroll.Visible Then Check(where, False, "has a sideways scroll bar")
             If Not TypeOf c Is ListView Then Audit(c, name)
         Next
     End Sub

@@ -800,7 +800,18 @@ Public Class Page
         End If
         Content.SetBounds(margin_ + AutoScrollPosition.X, Px(26) + AutoScrollPosition.Y, w, h)
         AutoScrollMinSize = New Size(0, h + Px(26) + margin_)
+        ' while the window gets smaller the old, wider content can leave a sideways scroll bar behind
+        If HorizontalScroll.Visible AndAlso IsHandleCreated AndAlso Not _again Then
+            _again = True
+            BeginInvoke(Sub()
+                            AutoScroll = False
+                            AutoScroll = True
+                            Arrange()
+                            _again = False
+                        End Sub)
+        End If
     End Sub
+    Private _again As Boolean
     Protected Overrides Sub OnClientSizeChanged(e As EventArgs)
         MyBase.OnClientSizeChanged(e)
         Arrange()
