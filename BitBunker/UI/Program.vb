@@ -25,6 +25,12 @@ Public Module Program
         Application.EnableVisualStyles()
         Application.SetCompatibleTextRenderingDefault(False)
         ' hidden: checks the app by itself (used before every release)
+        AppSettings.ChooseFolder()
+        ' from the uninstaller: take away what BitBunker put in Windows
+        If args.Length = 1 AndAlso args(0) = "--uninstall" Then
+            Startup.Turn(False)
+            Return 0
+        End If
         If args.Length >= 2 AndAlso args(0) = "--selftest" Then Return SelfTest.Run(args(1), args.Skip(2).ToArray())
 
         If args.Length = 4 AndAlso args(0) = "--selftest-hold" Then Return SelfTest.Hold(args(1), args(2), args(3))
@@ -47,6 +53,8 @@ Public Module Program
             Startup.Refresh()
             Dim form As New MainForm(startHidden:=args.Contains("--tray"))
             If args.Length > 0 AndAlso args(0) <> "--tray" Then AddHandler form.Shown, Sub() form.OpenArgument(args(0))
+            AddHandler form.Shown, Sub() form.CheckForUpdate()
+            If args.Contains("--tray") Then form.CheckForUpdate()
             Application.Run(form)
             Session.LockAll(Nothing, ask:=False, force:=True)
         End Using

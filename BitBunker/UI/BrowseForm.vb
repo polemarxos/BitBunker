@@ -26,6 +26,14 @@ Public Class BrowseForm
     Private ReadOnly _tools As Row, _where As Row, _foot As Row
     Private _source As CancellationTokenSource
     Private _force As Boolean
+    Private ReadOnly _view As New FlatButton("", Look.Normal, "picture")
+    ''' <summary>Pictures of photos and videos, made in memory only. Thrown away with the window.</summary>
+    Private ReadOnly _thumbs As New Dictionary(Of VaultNode, Bitmap)
+    Private ReadOnly _tried As New HashSet(Of VaultNode)
+    Private _thumbSource As CancellationTokenSource
+    Private _thumbWork As Task = Task.CompletedTask
+    ''' <summary>When the vault is open as a drive too: ffmpeg reads videos from there, which is faster and finds more.</summary>
+    Public Property DriveLetter As String = ""
     Private _work As Task
     ''' <summary>The other folder a running copy reads from, or "".</summary>
     Public Property CopiesFrom As String = ""
@@ -50,7 +58,7 @@ Public Class BrowseForm
         BackColor = Theme.Back
         StartPosition = FormStartPosition.CenterScreen
         _tools = New Row(Nothing, _addFiles, _addFolder, _out, _new, _del)
-        _where = New Row(_path, _up, _path)
+        _where = New Row(_path, _up, _path, _view)
         _foot = New Row(_status, _status, _cancel)
         ClientSize = New Size(Math.Max(Px(860), _tools.Controls.Cast(Of Control)().Sum(Function(c) c.Width) + Px(8) * 4 + Px(40)), Px(560))
         MinimumSize = New Size(ClientSize.Width - Px(60), Px(380))
@@ -79,7 +87,14 @@ Public Class BrowseForm
         Next
         Theme.ScrollBars(_list)
         AddHandler _list.DrawColumnHeader, AddressOf DrawHeader
-        AddHandler _list.DrawItem, Sub(s, e) e.DrawDefault = False
+        _list.LargeImageList = New ImageList With {.ImageSize = New Size(ThumbSize, ThumbSize), .ColorDepth = ColorDepth.Depth32Bit}
+        AddHandler _list.DrawItem, AddressOf DrawTile
+        AddHandler _view.Click, Sub()
+                                    AppSettings.Current.Thumbnails = Not AppSettings.Current.Thumbnails
+                                    AppSettings.Current.Save()
+                                    ShowView()
+                                End Sub
+        AddHandler _list.HandleCreated, Sub() Spacing()
         AddHandler _list.DrawSubItem, AddressOf DrawCell
         AddHandler _list.ItemActivate, Sub() OpenSelected()
         AddHandler _list.SelectedIndexChanged, Sub() RefreshButtons()
@@ -131,6 +146,7 @@ Public Class BrowseForm
                                       _source?.Cancel()
                                   End Sub
         AddHandler Activated, Sub() If Not IsBusy Then Reload()
+        ShowView(again:=False)
         _bar.Visible = False
         _cancel.Visible = False
         Reload()
@@ -178,6 +194,150 @@ Public Class BrowseForm
         _bar.SetBounds(pad, bottom_ - Px(12), w, Px(6))
         _list.SetBounds(pad, y, w, Math.Max(Px(60), bottom_ - y - Px(18)))
         FitColumns()
+    End Sub
+
+    ' ---------- pictures ----------
+
+    Private Shared ReadOnly Property ThumbSize As Integer
+        Get
+            Return Math.Min(256, Px(120))
+        End Get
+    End Property
+
+    Private Shared ReadOnly PhotoEndings As New HashSet(Of String)({".jpg", ".jpeg", ".jfif", ".png", ".bmp", ".gif", ".tif", ".tiff"}, StringComparer.OrdinalIgnoreCase)
+    Private Shared ReadOnly VideoEndings As New HashSet(Of String)({".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".3gp", ".mpg", ".mpeg", ".ts"}, StringComparer.OrdinalIgnoreCase)
+
+    <Runtime.InteropServices.DllImport("user32.dll")>
+    Private Shared Function SendMessage(hWnd As IntPtr, msg As Integer, w As IntPtr, l As IntPtr) As IntPtr
+    End Function
+
+    Private Sub Spacing()
+        ' LVM_SETICONSPACING: room for the picture and two lines of name
+        Dim cx = ThumbSize + Px(28), cy = ThumbSize + Px(52)
+        SendMessage(_list.Handle, &H1035, IntPtr.Zero, New IntPtr((cy << 16) Or cx))
+    End Sub
+
+    Private Sub ShowView(Optional again As Boolean = True)
+        Dim pictures = AppSettings.Current.Thumbnails
+        _view.Text = If(pictures, Tr("List"), Tr("Pictures"))
+        _view.GlyphName = If(pictures, "file", "picture")
+        _view.Width = TextRenderer.MeasureText(_view.Text, _view.Font).Width + Px(46)
+        _view.AccessibleName = _view.Text
+        _list.View = If(pictures, View.LargeIcon, View.Details)
+        If pictures AndAlso _list.IsHandleCreated Then Spacing()
+        _where.PerformLayout()
+        If again Then Reload()
+    End Sub
+
+    Private Sub DrawTile(sender As Object, e As DrawListViewItemEventArgs)
+        If _list.View <> View.LargeIcon Then
+            e.DrawDefault = False
+            Return
+        End If
+        Dim n = DirectCast(e.Item.Tag, VaultNode), b = e.Bounds, g = e.Graphics
+        g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+        g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+        Using back As New SolidBrush(If(e.Item.Selected, Theme.AccentSoft, Theme.Surface))
+            g.FillRectangle(back, b)
+        End Using
+        Dim size_ = ThumbSize, box As New Rectangle(b.X + (b.Width - size_) \ 2, b.Y + Px(6), size_, size_)
+        Dim picture As Bitmap = Nothing
+        If _thumbs.TryGetValue(n, picture) Then
+            Dim w = picture.Width, h = picture.Height
+            Dim place As New Rectangle(box.X + (size_ - w) \ 2, box.Y + (size_ - h) \ 2, w, h)
+            g.DrawImage(picture, place)
+            Using line As New Pen(Theme.Line)
+                g.DrawRectangle(line, place)
+            End Using
+            If VideoEndings.Contains(Path.GetExtension(n.Name)) Then
+                Dim r = Px(26), c As New Point(place.X + place.Width \ 2, place.Y + place.Height \ 2)
+                Using dark As New SolidBrush(Color.FromArgb(150, 0, 0, 0)), white As New SolidBrush(Color.White)
+                    g.FillEllipse(dark, c.X - r \ 2, c.Y - r \ 2, r, r)
+                    g.FillPolygon(white, {New Point(c.X - r \ 6, c.Y - r \ 4), New Point(c.X - r \ 6, c.Y + r \ 4), New Point(c.X + r \ 4, c.Y)})
+                End Using
+            End If
+        Else
+            Dim kind = If(n.IsFolder, "folder", If(PhotoEndings.Contains(Path.GetExtension(n.Name)) OrElse VideoEndings.Contains(Path.GetExtension(n.Name)), "picture", "file"))
+            Dim s_ = size_ * 0.42F
+            Glyph(g, kind, New RectangleF(box.X + (size_ - s_) / 2, box.Y + (size_ - s_) / 2, s_, s_), If(n.IsFolder, Theme.Accent, Theme.Muted))
+        End If
+        Dim textBox As New Rectangle(b.X + Px(4), box.Bottom + Px(6), b.Width - Px(8), b.Bottom - box.Bottom - Px(6))
+        TextRenderer.DrawText(g, n.Name, Theme.Small, textBox, Theme.Fore,
+                              TextFormatFlags.HorizontalCenter Or TextFormatFlags.WordBreak Or TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix Or TextFormatFlags.TextBoxControl)
+    End Sub
+
+    ''' <summary>Makes the missing pictures of this folder, one after another in the background.</summary>
+    Private Sub LoadThumbs()
+        If Not AppSettings.Current.Thumbnails Then Return
+        Dim wanted = _list.Items.Cast(Of ListViewItem)().Select(Function(i) DirectCast(i.Tag, VaultNode)).
+            Where(Function(n) Not n.IsFolder AndAlso Not _tried.Contains(n) AndAlso
+                              (PhotoEndings.Contains(Path.GetExtension(n.Name)) OrElse VideoEndings.Contains(Path.GetExtension(n.Name)))).ToList()
+        If wanted.Count = 0 Then Return
+        _thumbSource?.Cancel()
+        _thumbSource = New CancellationTokenSource()
+        Dim token = _thumbSource.Token, letter = DriveLetter, previous = _thumbWork
+        For Each n In wanted
+            _tried.Add(n)
+        Next
+        _thumbWork = Task.Run(Async Function()
+                                  Try
+                                      Await previous
+                                  Catch
+                                  End Try
+                                  For Each n In wanted
+                                      If token.IsCancellationRequested Then
+                                          BeginInvoke(Sub() _tried.ExceptWith(wanted.Where(Function(x) Not _thumbs.ContainsKey(x))))
+                                          Return
+                                      End If
+                                      Dim picture As Bitmap = Nothing
+                                      Try
+                                          picture = Thumbnails.Make(_store, n, ThumbSize, letter, token)
+                                      Catch ex As Exception
+                                          ' not a picture after all, damaged, or the vault was locked: the plain icon stays
+                                      End Try
+                                      If picture Is Nothing Then Continue For
+                                      If IsDisposed OrElse Disposing Then
+                                          picture.Dispose()
+                                          Return
+                                      End If
+                                      Try
+                                          BeginInvoke(Sub()
+                                                          If IsDisposed Then
+                                                              picture.Dispose()
+                                                              Return
+                                                          End If
+                                                          _thumbs(n) = picture
+                                                          _list.Invalidate()
+                                                      End Sub)
+                                      Catch ex As InvalidOperationException
+                                          picture.Dispose()
+                                          Return
+                                      End Try
+                                  Next
+                              End Function)
+    End Sub
+
+    Friend Sub ShowViewForTest()
+        ShowView()
+    End Sub
+
+    Friend ReadOnly Property ThumbCountForTest As Integer
+        Get
+            Return _thumbs.Count
+        End Get
+    End Property
+
+    Friend Function ThumbsForTest() As Task
+        Return _thumbWork
+    End Function
+
+    Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)
+        _thumbSource?.Cancel()
+        For Each b In _thumbs.Values
+            b.Dispose()
+        Next
+        _thumbs.Clear()
+        MyBase.OnFormClosed(e)
     End Sub
 
     Private Sub FitColumns()
@@ -228,9 +388,10 @@ Public Class BrowseForm
         _list.Items.Clear()
         _list.Items.AddRange(items.Select(Function(n) New ListViewItem({n.Name, If(n.IsFolder, "", Fmt.Bytes(n.Size)), DateTime.FromFileTimeUtc(Math.Max(0, n.Modified)).ToLocalTime().ToString("g")}, If(n.IsFolder, "folder", "file")) With {.Tag = n, .Selected = selected_.Contains(n)}).ToArray())
         _list.EndUpdate()
-        _path.Say(Path.GetFileName(_store.Folder) & If(_folder.Parent Is Nothing, "", _folder.FullPath.Replace("\", "  ›  ")))
+        _path.Say(VaultsPage.TitleOf(_store.Folder) & If(_folder.Parent Is Nothing, "", _folder.FullPath.Replace("\", "  ›  ")))
         _status.Say(If(_list.Items.Count = 0 AndAlso Not _store.IsReadOnly, Tr("This folder is empty. Drop files here to add them."), Tr("{0} items", _list.Items.Count)), Color.Empty)
         RefreshButtons()
+        LoadThumbs()
     End Sub
 
     Private Sub RefreshButtons()

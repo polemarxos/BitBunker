@@ -15,6 +15,8 @@ Public Class VaultsPage
     Private ReadOnly _install As New FlatButton(Tr("Install the driver"), Look.Primary)
     Private ReadOnly _list As New Stack() With {.Gap = Px(12)}
     Private ReadOnly _notice As New Card()
+    Private ReadOnly _job As New JobCard()
+    Private _checking As Boolean
     Private ReadOnly _noticeText As New TextLine("")
     Private _ready As Boolean
     Private _installing As Boolean
@@ -32,13 +34,14 @@ Public Class VaultsPage
         _driver.AddAll(New TextLine(Tr("For a drive letter Windows needs a free driver"), Theme.Bold), _driverText, New Row(Nothing, _install))
         _notice.AddAll(_noticeText)
         If secViewer Then
-            Content.AddAll(New Row(Nothing, add_), _notice, _driver, _list)
+            Content.AddAll(New Row(Nothing, add_), _notice, _job, _driver, _list)
         Else
             Dim make_ As New FlatButton(Tr("New vault"), Look.Primary, "plus")
             AddHandler make_.Click, Sub() MakeVault()
-            Content.AddAll(New Row(Nothing, make_, add_), _notice, _driver, _list)
+            Content.AddAll(New Row(Nothing, make_, add_), _notice, _job, _driver, _list)
         End If
         Content.Show_(_notice, False)
+        Content.Show_(_job, False)
         AddHandler add_.Click, Sub()
                                    Dim p = Shell.PickFolder(FindForm(), If(_sec, Tr("Choose the .sec folder"), Tr("Choose the vault's folder")))
                                    If p <> "" Then AddExisting(p)
@@ -47,6 +50,61 @@ Public Class VaultsPage
         AddHandler Session.Changed, AddressOf Rebuild
         AddHandler Disposed, Sub() RemoveHandler Session.Changed, AddressOf Rebuild
         Entered()
+    End Sub
+
+    Public Overrides ReadOnly Property IsBusy As Boolean
+        Get
+            Return _checking
+        End Get
+    End Property
+
+    ''' <summary>Reads every file of a vault and reports the damaged ones. A locked vault is opened read-only for it.</summary>
+    Friend Async Sub CheckVault(known As KnownVault)
+        If _checking Then Return
+        Dim m = Session.Find(known.Folder), store = TryCast(m?.Store, VaultStore), own As VaultStore = Nothing
+        If m Is Nothing Then
+            Using d As New PasswordDialog(Tr("Check {0}", TitleOf(known.Folder)), Tr("The vault opens read-only for the check and is locked again afterwards."), Tr("Check"),
+                                          Sub(pw) own = VaultStore.Open(known.Folder, pw, True))
+                If d.ShowDialog(FindForm()) <> DialogResult.OK Then Return
+            End Using
+            store = own
+        End If
+        If store Is Nothing Then Return
+        _checking = True
+        Notice("")
+        Dim title_ = Tr("Checking {0}", TitleOf(known.Folder))
+        Dim token = _job.Start(title_)
+        Content.Show_(_job, True)
+        Relayout(_job)
+        ShowOnScreen(_job)
+        Try
+            Dim total = store.Totals().Bytes
+            Dim result = Await Task.Run(Function() store.Check(_job.Reporter(title_, total), token))
+            If result.Bad.Count = 0 AndAlso Not store.Damaged Then
+                _job.Done(Tr("Everything is in order"), Tr("All {0} files ({1}) were read and are exactly as they were saved.", result.Files, Fmt.Bytes(total)), Theme.Good)
+            Else
+                Dim list = String.Join(vbLf, result.Bad.Take(15)) & If(result.Bad.Count > 15, vbLf & "…", "")
+                _job.Done(Tr("Damaged files found"),
+                          If(store.Damaged, Tr("Part of the file list is damaged.") & vbLf, "") &
+                          Tr("{0} of {1} files cannot be read correctly. Copy the rest to a safe place; restore these from a backup.", result.Bad.Count, result.Files) &
+                          If(result.Bad.Count > 0, vbLf & list, ""), Theme.Danger)
+            End If
+            Log.Write($"Vault check: {result.Files} files, {result.Bad.Count} damaged")
+        Catch ex As OperationCanceledException
+            _job.Done(Tr("Cancelled"), Tr("Nothing was changed."), Theme.Warn)
+        Catch ex As Exception When TypeOf ex Is ObjectDisposedException
+            _job.Done(Tr("The check stopped"), Tr("The vault was locked during the check."), Theme.Warn)
+        Catch ex As Exception
+            Log.Write("Vault check failed", ex)
+            _job.Done(Tr("The check stopped"), ex.Message, Theme.Danger)
+        Finally
+            own?.Dispose()
+            _checking = False
+        End Try
+        If Not IsDisposed Then
+            Relayout(_job)
+            ShowOnScreen(_job)
+        End If
     End Sub
 
     Public Overrides Sub Entered()
@@ -181,6 +239,7 @@ Public Class VaultsPage
                 Menus.Add(menu, Tr("Second password..."), Sub() SecondPassword(known))
             End If
         End If
+        If exists AndAlso Not sec Then Menus.Add(menu, Tr("Check all files..."), Sub() CheckVault(known)).Enabled = Not _checking
         If exists Then Menus.Add(menu, Tr("Show the encrypted folder"), Sub() Shell.Reveal(known.Folder))
         If m Is Nothing Then
             Menus.Add(menu, Tr("Remove from this list"), Sub()

@@ -146,6 +146,13 @@ Public Module SelfTest
         f.Go(0)
         Session.Add(v, New MountedVault(VaultStore.Open(v, pw), ""))
         Picture(f, tag & "7-drives")
+        vaults_.CheckVault(AppSettings.Current.Vaults.First(Function(k) k.Folder = Path.GetFullPath(v)))
+        Dim waited = Stopwatch.StartNew()
+        While vaults_.IsBusy AndAlso waited.Elapsed.TotalSeconds < 30
+            Application.DoEvents()
+            Threading.Thread.Sleep(5)
+        End While
+        Check(tag & "check of an empty vault", Not vaults_.IsBusy)
 
         Session.Browse(f, v)
         Dim b = Application.OpenForms.OfType(Of BrowseForm)().First()
@@ -153,6 +160,20 @@ Public Module SelfTest
         Wait(b.BringIn(Directory.GetFiles(src)))
         b.SelectAllForTest()
         Picture(b, tag & "8-browse")
+        Dim photos = Path.Combine(root, "photos")
+        Directory.CreateDirectory(photos)
+        For i = 1 To 3
+            MakePhoto(Path.Combine(photos, $"IMG_{i:000}.jpg"), i)
+        Next
+        Wait(b.BringIn(Directory.GetFiles(photos)))
+        AppSettings.Current.Thumbnails = True
+        b.ShowViewForTest()
+        Wait(b.ThumbsForTest())
+        Application.DoEvents()
+        Check(tag & "pictures of the photos", b.ThumbCountForTest = 3, b.ThumbCountForTest.ToString())
+        Picture(b, tag & "8-browse-pictures")
+        AppSettings.Current.Thumbnails = False
+        b.ShowViewForTest()
         Dim out_ = Path.Combine(root, "out")
         Directory.CreateDirectory(out_)
         Wait(b.CopyOut(out_))
@@ -160,7 +181,7 @@ Public Module SelfTest
               File.Exists(Path.Combine(out_, Path.GetFileName(src), "Φωτογραφίες", "Καλοκαίρι.jpg")))
         Check(tag & "locks", Session.LockVault(f, v, ask:=True) AndAlso Session.Count = 0 AndAlso Not Application.OpenForms.OfType(Of BrowseForm)().Any())
         Using again = VaultStore.Open(v, pw)
-            Check(tag & "files are there after locking", again.Totals().Files = 5, again.Totals().ToString())
+            Check(tag & "files are there after locking", again.Totals().Files = 8, again.Totals().ToString())
         End Using
 
         SecTest(f, DirectCast(f.PageAt(1), VaultsPage), root, v, pw, tag)
@@ -263,6 +284,22 @@ Public Module SelfTest
             Check(tag & "no half files after that", Not again.Damaged AndAlso (second_ Is Nothing OrElse again.List(second_).All(Function(x) again.Read(x, x.Size - 1, New Byte(0) {}, 0, 1) = 1)))
         End Using
         AppSettings.Current.SecFolders.RemoveAll(Function(k) k.Folder = sec)
+    End Sub
+
+    ''' <summary>A photo-like picture: soft colours and circles.</summary>
+    Private Sub MakePhoto(file_ As String, seed As Integer)
+        Dim rnd As New Random(seed), tints = {Color.SteelBlue, Color.SeaGreen, Color.Peru, Color.MediumPurple}
+        Using b As New Bitmap(1600, 1200), g = Graphics.FromImage(b), brush_ As New Drawing2D.LinearGradientBrush(New Rectangle(0, 0, 1600, 1200), tints(seed Mod 4), Color.LightGoldenrodYellow, 35.0F * seed)
+            g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+            g.FillRectangle(brush_, 0, 0, 1600, 1200)
+            For i = 1 To 40
+                Using p As New SolidBrush(Color.FromArgb(70, rnd.Next(256), rnd.Next(256), rnd.Next(256)))
+                    Dim r = rnd.Next(60, 300)
+                    g.FillEllipse(p, rnd.Next(1600) - r \ 2, rnd.Next(1200) - r \ 2, r, r)
+                End Using
+            Next
+            b.Save(file_, Imaging.ImageFormat.Jpeg)
+        End Using
     End Sub
 
     Private Sub HideTest(f As MainForm, page_ As HidePage, root As String, src As String, pw As String, tag As String)
@@ -525,6 +562,41 @@ Public Module SelfTest
         f.Close()
         Check("closing now ends it", f.IsDisposed)
         f.Dispose()
+
+        ' portable: everything moves next to the exe and back, nothing is left behind
+        Dim testFolder = AppSettings.DataFolder
+        AppSettings.Current.Save()
+        Try
+            AppSettings.SetPortable(True)
+            Check("portable: settings next to the app", AppSettings.IsPortable AndAlso File.Exists(Path.Combine(AppSettings.PortableFolder, "settings.json")) AndAlso
+                  Not File.Exists(Path.Combine(testFolder, "settings.json")))
+            AppSettings.SetPortable(False)
+            Check("portable: back on the PC", Not AppSettings.IsPortable AndAlso Not Directory.Exists(AppSettings.PortableFolder) AndAlso File.Exists(Path.Combine(AppSettings.DataFolder, "settings.json")))
+            File.Delete(Path.Combine(AppSettings.DataFolder, "settings.json"))
+        Catch ex As Exception
+            Check("portable", False, ex.ToString())
+        Finally
+            If AppSettings.IsPortable Then File.Delete(AppSettings.PortableMarker)
+            AppSettings.DataFolder = testFolder
+        End Try
+        UpdateTest()
+    End Sub
+
+    ''' <summary>The newest release: found, downloaded and checked, but not installed.</summary>
+    Private Sub UpdateTest()
+        Dim job = Updater.GetLatestAsync()
+        Try
+            Wait(job)
+        Catch ex As Exception
+            _lines.Add("      no release to test the update with yet: " & ex.Message)
+            Return
+        End Try
+        Dim info = job.Result
+        Check("update: the release has the zip and the checksums", info.ZipUrl <> "" AndAlso info.SumsUrl <> "", info.Version.ToString())
+        Dim got = Updater.DownloadAsync(info, Nothing)
+        Wait(got)
+        Check("update: downloaded and checked", File.Exists(Path.Combine(got.Result, "BitBunker.exe.new")) AndAlso File.Exists(Path.Combine(got.Result, "winfsp-msil.dll.new")))
+        Directory.Delete(got.Result, True)
     End Sub
 
     ''' <summary>A real drive letter, used through Windows like any program would.</summary>

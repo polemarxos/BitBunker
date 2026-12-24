@@ -5,28 +5,46 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: Publish a release with the version of BitBunker.vbproj
+        description: Publish a release with the version of BitBunker.vbproj (if it has none yet)
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content BitBunker/BitBunker.vbproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Bad version '$v'" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "Version: $v"
       - name: Tests
         run: dotnet test tests/BitBunker.Tests -c Release
       - name: Build the app
         shell: pwsh
         run: |
-          dotnet publish BitBunker -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist/app
+          $v = '${{ steps.ver.outputs.version }}'
+          dotnet publish BitBunker -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none "-p:Version=$v" -o dist/app
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item LICENSE dist/app
+          # a clean copy for the release: the checks below put tools and test files next to the exe
+          New-Item -ItemType Directory dist/clean | Out-Null
+          Copy-Item dist/app/* dist/clean
+          Get-ChildItem dist/clean
       - name: Windows and pictures
         shell: pwsh
         run: |
@@ -51,6 +69,17 @@ jobs:
           Get-Content check/drive/data/app.log -Encoding utf8
           Remove-Item dist/app/tools -Recurse -Force -ErrorAction SilentlyContinue
           exit $p.ExitCode
+      - name: Zip, installer and checksums
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          Compress-Archive -Path dist/clean/* -DestinationPath dist/BitBunker-win-x64.zip
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer\BitBunker.iss
+          if ($LASTEXITCODE) { throw "Inno Setup failed" }
+          $files = @(Get-Item dist/BitBunker-win-x64.zip) + @(Get-Item "dist/BitBunker-Setup-$v.exe") + @(Get-Item dist/clean/BitBunker.exe)
+          $files | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          Get-Content dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -63,4 +92,61 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: BitBunker-win-x64
-          path: dist/app
+          path: dist/clean
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            dist/BitBunker-win-x64.zip
+            dist/BitBunker-Setup-*.exe
+            dist/SHA256SUMS.txt
+
+  release:
+    needs: build
+    # a new version in BitBunker.vbproj is released by itself; an existing one is left alone
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.create_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version released already?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$V" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Version $V is released already. Raise <Version> in BitBunker.vbproj for a new one."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.check.outputs.skip == 'false'
+        with:
+          name: release
+          path: dist
+      - name: Release notes from CHANGELOG.md
+        if: steps.check.outputs.skip == 'false'
+        env:
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          awk -v v="$V" '/^## /{ if (found) exit; if ($2 == v) { found = 1; next } } found' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "- Bug fixes and improvements" > notes.md
+          printf '\n---\n\n**Download:** `BitBunker-Setup-%s.exe` (installer, recommended) or `BitBunker-win-x64.zip` (portable: unzip and run BitBunker.exe). No .NET needed.\n' "$V" >> notes.md
+          for f in dist/BitBunker-win-x64.zip "dist/BitBunker-Setup-$V.exe" dist/SHA256SUMS.txt; do [ -s "$f" ] || { echo "::error::Missing $f"; exit 1; }; done
+          (cd dist && tr -d '\r' < SHA256SUMS.txt | sha256sum --check --ignore-missing --strict -)
+          cat notes.md
+      - name: Create the release
+        if: steps.check.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "$V" --draft --title "BitBunker $V" --notes-file notes.md --target "$GITHUB_SHA" -R "$GITHUB_REPOSITORY" \
+            dist/BitBunker-win-x64.zip "dist/BitBunker-Setup-$V.exe" dist/SHA256SUMS.txt
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$V\") | .id" | head -1)
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -f make_latest=true --jq '"Published " + .tag_name'

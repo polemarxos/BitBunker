@@ -45,7 +45,7 @@ Public Module Session
             f.Activate()
             Return
         End If
-        f = New BrowseForm(Find(folder).Store)
+        f = New BrowseForm(Find(folder).Store) With {.DriveLetter = If(Find(folder).IsDrive, Find(folder).Letter, "")}
         _browsers(folder) = f
         AddHandler f.FormClosed, Sub()
                                      _browsers.Remove(folder)

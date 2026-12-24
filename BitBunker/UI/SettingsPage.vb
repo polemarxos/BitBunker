@@ -9,6 +9,15 @@ Public Class SettingsPage
 
     ''' <summary>The language or the colours changed: the window builds itself again.</summary>
     Public Event LookChanged()
+    ''' <summary>The new version is downloaded and checked; the window locks everything and restarts.</summary>
+    Public Event UpdateReady(folder As String)
+    Private _updating As Boolean
+
+    Public Overrides ReadOnly Property IsBusy As Boolean
+        Get
+            Return _updating
+        End Get
+    End Property
 
     Public Sub New()
         MyBase.New(Tr("Settings"), Tr("Passwords are never saved anywhere."))
@@ -67,8 +76,89 @@ Public Class SettingsPage
                                            AskDialog.Tell(FindForm(), Tr("Something went wrong"), ex.Message)
                                        End Try
                                    End Sub
-        Content.AddAll(keyCard, New Card(New TextLine(Tr("Start"), Theme.Section), start_,
-                                         New TextLine(Tr("The vaults stay locked until you type the password. With this on, closing the window leaves BitBunker next to the clock; to end it, right-click its icon and choose Exit."), Theme.Small, True)))
+        Dim portable_ As New Tick(Tr("Portable: keep the settings next to the app"), AppSettings.IsPortable)
+        Dim startNote As New TextLine(Tr("Not available in portable mode, because it would leave an entry on this PC."), Theme.Small, True)
+        Dim startCard As New Card(New TextLine(Tr("Start"), Theme.Section), start_,
+                                  New TextLine(Tr("The vaults stay locked until you type the password. With this on, closing the window leaves BitBunker next to the clock; to end it, right-click its icon and choose Exit."), Theme.Small, True), startNote)
+        Dim showPortable = Sub()
+                               start_.Enabled = Not AppSettings.IsPortable
+                               startCard.Show_(startNote, AppSettings.IsPortable)
+                               Arrange()
+                           End Sub
+        AddHandler portable_.Changed, Sub()
+                                          Try
+                                              If portable_.Checked AndAlso Startup.IsOn() Then Startup.Turn(False)
+                                              AppSettings.SetPortable(portable_.Checked)
+                                              start_.Checked = Startup.IsOn()
+                                              Log.Write(If(portable_.Checked, "Portable mode on", "Portable mode off"))
+                                          Catch ex As Exception
+                                              Log.Write("Could not change the portable mode", ex)
+                                              portable_.Checked = AppSettings.IsPortable
+                                              AskDialog.Tell(FindForm(), Tr("Something went wrong"), Tr("BitBunker cannot write to its own folder. Copy BitBunker.exe and winfsp-msil.dll to a USB disk or another folder first.") & vbLf & ex.Message)
+                                          End Try
+                                          showPortable()
+                                      End Sub
+        Dim portableCard As New Card(New TextLine(Tr("Portable"), Theme.Section), portable_,
+                                     New TextLine(Tr("For a USB disk: settings and the log stay in the ""data"" folder next to BitBunker.exe, so nothing is kept on the PC. Copy the whole folder of the app. On another PC, a drive letter needs the free driver there too; without it, vaults open here in the app."), Theme.Small, True))
+
+        ' updates
+        Dim status As New TextLine("", Theme.Bold), notes As New TextLine("", Theme.Small, True)
+        Dim check_ As New FlatButton(Tr("Check now")), update_ As New FlatButton(Tr("Update now"), Look.Primary), page_ As New FlatButton(Tr("What is new"))
+        Dim auto_ As New Tick(Tr("Look for a new version when BitBunker starts"), s.CheckUpdates)
+        Dim buttons As New Row(Nothing, check_, update_, page_)
+        Dim updateCard As New Card(New TextLine(Tr("Updates"), Theme.Section), status, notes, Stack.Spaced(buttons, 4), auto_)
+        Dim showUpdate = Sub(text_ As String, color_ As Color)
+                             Dim info = Updater.Available
+                             status.Say(If(text_ <> "", text_, If(info Is Nothing, Tr("Version {0}", Updater.CurrentVersion().ToString()), Tr("Version {0} is available.", info.Version.ToString()))), color_)
+                             notes.Say(If(info Is Nothing, "", info.Notes))
+                             updateCard.Show_(notes, info IsNot Nothing AndAlso info.Notes <> "")
+                             update_.Visible = info IsNot Nothing
+                             page_.Visible = info IsNot Nothing
+                             buttons.PerformLayout()
+                             Arrange()
+                         End Sub
+        AddHandler auto_.Changed, Sub()
+                                      s.CheckUpdates = auto_.Checked
+                                      s.Save()
+                                  End Sub
+        AddHandler page_.Click, Sub() Shell.OpenLink(Updater.Available?.PageUrl)
+        AddHandler check_.Click, Async Sub()
+                                     check_.Enabled = False
+                                     showUpdate(Tr("Looking..."), Color.Empty)
+                                     Try
+                                         Dim info = Await Updater.GetLatestAsync()
+                                         Updater.Available = If(UpdateLogic.IsNewer(info.Version, Updater.CurrentVersion()), info, Nothing)
+                                         showUpdate(If(Updater.Available Is Nothing, Tr("You have the newest version, {0}.", Updater.CurrentVersion().ToString()), ""), If(Updater.Available Is Nothing, Theme.Good, Theme.Accent))
+                                     Catch ex As Exception
+                                         Log.Write("Update check failed", ex)
+                                         showUpdate(Tr("GitHub could not be reached. Try again later."), Theme.Warn)
+                                     End Try
+                                     If Not IsDisposed Then check_.Enabled = True
+                                 End Sub
+        AddHandler update_.Click, Async Sub()
+                                      Dim info = Updater.Available
+                                      If info Is Nothing Then Return
+                                      update_.Enabled = False : check_.Enabled = False
+                                      _updating = True
+                                      Try
+                                          Dim progress As New Progress(Of Integer)(Sub(p) status.Say(Tr("Downloading... {0}%", p)))
+                                          Dim folder = Await Updater.DownloadAsync(info, progress)
+                                          status.Say(Tr("Ready. BitBunker closes and starts again."), Theme.Good)
+                                          _updating = False
+                                          RaiseEvent UpdateReady(folder)
+                                      Catch ex As Exception
+                                          Log.Write("Update failed", ex)
+                                          showUpdate(Tr("The update did not work: {0}", ex.Message), Theme.Danger)
+                                      Finally
+                                          _updating = False
+                                          If Not IsDisposed Then update_.Enabled = True : check_.Enabled = True
+                                      End Try
+                                  End Sub
+        update_.Visible = False
+        page_.Visible = False
+        Content.AddAll(keyCard, startCard, portableCard, updateCard)
+        showPortable()
+        showUpdate("", If(Updater.Available Is Nothing, Color.Empty, Theme.Accent))
         keyCard.Show_(taken, False)
         If Not LockKey.Works Then showTaken()
 

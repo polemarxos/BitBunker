@@ -1091,6 +1091,42 @@ Public NotInheritable Class VaultStore
 
     ' ---------- copying in and out (works without the drive) ----------
 
+    ''' <summary>
+    ''' Reads every file and checks every piece against its seal. Returns the paths of the files that are damaged or missing.
+    ''' </summary>
+    Public Function Check(progress As IProgress(Of Long), token As CancellationToken) As (Files As Integer, Bad As List(Of String))
+        Dim all As New List(Of VaultNode), bad As New List(Of String)
+        Dim walk As Action(Of VaultNode) = Sub(folder)
+                                               For Each n In List(folder)
+                                                   If n.IsFolder Then walk(n) Else all.Add(n)
+                                               Next
+                                           End Sub
+        walk(Root)
+        Dim buffer((1 << 20) - 1) As Byte, done = 0L
+        For Each n In all
+            token.ThrowIfCancellationRequested()
+            If n.Deleted Then Continue For
+            OpenNode(n)
+            Try
+                Dim pos = 0L
+                While pos < n.Size
+                    token.ThrowIfCancellationRequested()
+                    Dim got = Read(n, pos, buffer, 0, buffer.Length)
+                    If got = 0 Then Exit While
+                    pos += got
+                    done += got
+                    progress?.Report(done)
+                End While
+            Catch ex As CryptographicException
+                bad.Add(n.FullPath)
+                Log.Write("Vault check: damaged file", ex)
+            Finally
+                CloseNode(n)
+            End Try
+        Next
+        Return (all.Count, bad)
+    End Function
+
     ''' <summary>Copies a file or a folder from the disk into a vault folder. A name that exists gets a number.</summary>
     Public Sub Import(source As String, target As VaultNode, progress As IProgress(Of Long), token As CancellationToken, Optional skipped As List(Of String) = Nothing)
         Dim done = 0L

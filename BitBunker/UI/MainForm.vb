@@ -38,6 +38,30 @@ Public Class MainForm
         _tray.Visible = startHidden
         AddHandler SystemEvents.PowerModeChanged, AddressOf PowerChanged
         AddHandler SystemEvents.SessionSwitch, AddressOf WindowsLocked
+        AddHandler Updater.Found, AddressOf UpdateFound
+    End Sub
+
+    ''' <summary>Looks for a new version once, a little after the start.</summary>
+    Friend Sub CheckForUpdate()
+        If AppSettings.Current.CheckUpdates Then Updater.CheckQuietly()
+    End Sub
+
+    Private Sub UpdateFound()
+        If IsDisposed OrElse _nav.Count < 4 Then Return
+        _nav(3).Badge = 1
+        _nav(3).Invalidate()
+        If _tray.Visible AndAlso Not Visible Then _tray.ShowBalloonTip(5000, "BitBunker", Tr("Version {0} is available.", Updater.Available.Version.ToString()), ToolTipIcon.Info)
+    End Sub
+
+    ''' <summary>The update is downloaded: lock everything, replace the files and start again.</summary>
+    Private Sub Restart(folder As String)
+        If Session.Count > 0 AndAlso Not AskDialog.Ask(Me, Tr("Update now?"), Tr("BitBunker locks all vaults, closes and starts again in a few seconds."), Tr("Lock and update"), Tr("Cancel")) Then Return
+        If Session.LockAll(Me, ask:=True) > 0 Then Return
+        Log.Write("Updating to " & Updater.Available?.Version?.ToString())
+        Updater.ApplyAndRestart(folder)
+        _exit = True
+        Close()
+        _exit = False
     End Sub
 
     ''' <summary>Makes everything in the window, also again after a change of language or colours.</summary>
@@ -61,6 +85,7 @@ Public Class MainForm
         _side.Controls.AddRange({logo, name_, sub_})
         Dim vaults_ As New VaultsPage(), sec_ As New VaultsPage(secViewer:=True), hide_ As New HidePage(), settings_ As New SettingsPage()
         AddHandler settings_.LookChanged, Sub() BeginInvoke(Sub() ChangeLook())
+        AddHandler settings_.UpdateReady, Sub(folder) BeginInvoke(Sub() Restart(folder))
         AddNav(Tr("Hidden drives"), "drive", vaults_)
         AddNav(Tr(".sec Viewer"), "eye", sec_)
         AddNav(Tr("Hide in a file"), "eyeoff", hide_)
@@ -81,6 +106,7 @@ Public Class MainForm
         ResumeLayout()
         Go(_current)
         SessionChanged()
+        If Updater.Available IsNot Nothing Then _nav(3).Badge = 1
         If IsHandleCreated Then Theme.TitleBar(Me)
 
         Dim menu = Menus.Make()
@@ -296,6 +322,7 @@ Public Class MainForm
         RemoveHandler Session.Changed, AddressOf SessionChanged
         RemoveHandler SystemEvents.PowerModeChanged, AddressOf PowerChanged
         RemoveHandler SystemEvents.SessionSwitch, AddressOf WindowsLocked
+        RemoveHandler Updater.Found, AddressOf UpdateFound
         _tray.Visible = False
         _tray.Dispose()
         MyBase.OnFormClosed(e)
