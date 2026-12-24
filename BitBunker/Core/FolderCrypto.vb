@@ -64,6 +64,13 @@ Public Module FolderCrypto
         Return result
     End Function
 
+    ''' <summary>About how large the .vault will be (never less than it really gets).</summary>
+    Public Function Estimate(contents As FolderScan) As Long
+        ' brackets on purpose: in VB "a \ b * c" means a \ (b * c)
+        Dim tar = contents.Entries.Sum(Function(e) 2560L + ((e.Size + 511) \ 512) * 512 + ((e.Relative.Length * 6) \ 512) * 512) + 1024
+        Return tar + ((tar \ ChunkFormat.ChunkSize) + 1) * 20 + HeaderSize
+    End Function
+
     ''' <summary>A folder, or a single file as if it were alone in a folder.</summary>
     Public Function ScanAny(path_ As String, Optional token As CancellationToken = Nothing) As FolderScan
         If Not File.Exists(path_) Then Return Scan(path_, token)

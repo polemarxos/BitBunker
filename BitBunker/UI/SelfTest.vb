@@ -243,6 +243,7 @@ Public Module SelfTest
         page_.ChooseCover(jpg)
         page_.FillForTest(pw, 0)
         Dim made = page_.OutputForTest
+        Check(tag & "says that it does not fit", Not page_.FitsForTest)
         Wait(page_.HideNow())
         Check(tag & "too much for the photo is refused", Not File.Exists(made))
         page_.AutoScrollPosition = Point.Empty
@@ -251,6 +252,8 @@ Public Module SelfTest
         page_.AutoScrollPosition = Point.Empty
         Picture(f, tag & "c-hide-ready")
         Wait(page_.HideNow())
+        Dim result = page_.Content.Controls.OfType(Of JobCard)().First(), seen = page_.RectangleToClient(result.RectangleToScreen(result.ClientRectangle))
+        Check(tag & "the result is on the screen", seen.Top >= 0 AndAlso seen.Bottom <= page_.ClientSize.Height, seen.ToString())
         Check(tag & "hidden in the pixels", File.Exists(made) AndAlso made.EndsWith(".png"))
         Picture(f, tag & "d-hide-done")
         Dim a = PixelData.Load(jpg), c = PixelData.Load(made), most = 0

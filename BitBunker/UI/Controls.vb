@@ -819,6 +819,14 @@ Public Class Page
         MyBase.OnClientSizeChanged(e)
         Arrange()
     End Sub
+    ''' <summary>Scrolls just enough to see a card of this page completely (its top, when it is taller than the window).</summary>
+    Public Sub ShowOnScreen(c As Control)
+        Arrange()
+        Dim top_ = Content.Top - AutoScrollPosition.Y + c.Top, bottom_ = top_ + c.Height + Px(26), now = -AutoScrollPosition.Y
+        If bottom_ > now + ClientSize.Height Then now = bottom_ - ClientSize.Height
+        If top_ - Px(12) < now Then now = Math.Max(0, top_ - Px(12))
+        AutoScrollPosition = New Point(0, now)
+    End Sub
     Protected Overrides Function ScrollToControl(activeControl As Control) As Point
         ' keep the place when a click gives focus to a large card
         Return If(TypeOf activeControl Is Stack, DisplayRectangle.Location, MyBase.ScrollToControl(activeControl))

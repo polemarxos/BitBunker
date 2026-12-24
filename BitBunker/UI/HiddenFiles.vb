@@ -128,10 +128,4 @@ Public Module HiddenFiles
             If File.Exists(vault) Then File.Delete(vault)
         End Try
     End Function
-
-    ''' <summary>About how large the encrypted files will be.</summary>
-    Public Function Estimate(contents As FolderScan) As Long
-        Dim tar = contents.Entries.Sum(Function(e) 1536L + (e.Size + 511) \ 512 * 512) + 1024
-        Return tar + tar \ (1L << 20) * 20 + 80
-    End Function
 End Module

@@ -12,7 +12,7 @@ Imports System.Threading
 Public Class NothingHiddenException
     Inherits CryptographicException
     Public Sub New()
-        MyBase.New(Tr("Nothing was found. Either nothing is hidden here, or the password is wrong."))
+        MyBase.New(Tr("Either nothing is hidden here, or the password is wrong."))
     End Sub
 End Class
 

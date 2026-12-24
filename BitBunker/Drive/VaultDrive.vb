@@ -94,7 +94,7 @@ Public NotInheritable Class VaultDrive
         Dim i As FileInfo = Nothing
         i.FileAttributes = n.Attributes
         i.FileSize = CULng(n.Size)
-        i.AllocationSize = (CULng(n.Size) + 4095UL) \ 4096UL * 4096UL
+        i.AllocationSize = ((CULng(n.Size) + 4095UL) \ 4096UL) * 4096UL
         i.CreationTime = CULng(n.Created)
         i.LastAccessTime = CULng(n.Accessed)
         i.LastWriteTime = CULng(n.Modified)

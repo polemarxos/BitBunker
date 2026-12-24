@@ -139,7 +139,7 @@ Public Class LockPage
         Content.Show_(_job, True)
         _job.Done(title, text_, Theme.Danger)
         Relayout(_job)
-        ScrollControlIntoView(_job)
+        ShowOnScreen(_job)
     End Sub
 
     Friend Sub FillForTest(folder As String, password As String, again As String, delete As Boolean)
@@ -173,7 +173,7 @@ Public Class LockPage
         _form.Enabled = False
         Content.Show_(_job, True)
         Dim token = _job.Start(Tr("Counting the files..."))
-        ScrollControlIntoView(_job)
+        ShowOnScreen(_job)
         Try
             Dim contents = Await Task.Run(Function() Scan(folder, token))
             CheckSpace(target, contents.Bytes)
@@ -181,7 +181,7 @@ Public Class LockPage
             Dim result = Await Task.Run(Function() EncryptFolder(folder, target, pw, one, two, token, contents))
             Log.Write($"Locked a folder: {result.Files} files, {result.Bytes} bytes, {result.Skipped.Count} links left out")
             Dim title = Tr("The folder is locked"), color_ = Theme.Good
-            Dim text_ = target & vbLf & Tr("{0} files, {1}. The vault was read back and checked.", Fmt.Number(result.Files), Fmt.Bytes(result.Bytes))
+            Dim text_ = target & vbLf & Tr("Files: {0} ({1}). The vault was read back and checked.", Fmt.Number(result.Files), Fmt.Bytes(result.Bytes))
             If result.Skipped.Count > 0 Then text_ &= vbLf & Tr("{0} links to other places were left out, for example: {1}", result.Skipped.Count, result.Skipped(0))
             If remove Then
                 Dim problem_ = Await Task.Run(Function() RemoveOriginal(folder, contents))
@@ -206,7 +206,7 @@ Public Class LockPage
             _running = False
             _form.Enabled = True
             Relayout(_job)
-            ScrollControlIntoView(_job)
+            ShowOnScreen(_job)
         End Try
     End Function
 
@@ -282,7 +282,7 @@ Public Class UnlockPage
         Content.Show_(_job, True)
         _job.Done(title, text_, Theme.Danger)
         Relayout(_job)
-        ScrollControlIntoView(_job)
+        ShowOnScreen(_job)
     End Sub
 
     Public Sub Choose(file_ As String)
@@ -322,13 +322,13 @@ Public Class UnlockPage
         _form.Enabled = False
         Content.Show_(_job, True)
         Dim token = _job.Start(Tr("Checking the password..."))
-        ScrollControlIntoView(_job)
+        ShowOnScreen(_job)
         Try
             Dim size = New FileInfo(source).Length
             If Not onlyCheck Then LockPage.CheckSpace(target, size)
             Dim report_ = _job.Reporter(If(onlyCheck, Tr("Checking..."), Tr("Unlocking...")), size)
             Dim result = Await Task.Run(Function() If(onlyCheck, VerifyVault(source, pw, report_, token), DecryptFolder(source, target, pw, report_, token)))
-            Dim count = Tr("{0} files, {1}.", Fmt.Number(result.Files), Fmt.Bytes(result.Bytes))
+            Dim count = Tr("Files: {0} ({1}).", Fmt.Number(result.Files), Fmt.Bytes(result.Bytes))
             If onlyCheck Then
                 _job.Done(Tr("The vault is fine"), count & " " & Tr("The password is right and nothing is damaged."), Theme.Good)
             Else
@@ -344,7 +344,7 @@ Public Class UnlockPage
             _running = False
             _form.Enabled = True
             Relayout(_job)
-            ScrollControlIntoView(_job)
+            ShowOnScreen(_job)
         End Try
     End Function
 

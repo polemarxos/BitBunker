@@ -40,6 +40,19 @@ Public Class FolderCryptoTests
         End Using
     End Sub
 
+    ''' <summary>The guess used for "does it fit in the photo" is never too small and not far off.</summary>
+    <Fact> Public Sub EstimateIsClose()
+        Using t As New TempDir()
+            Dim s = t.Sample()
+            For Each source In {s, t.P("src", "Υπο", "βαθιά", "big.bin"), t.P("src", "empty"), t.P("src", "Κενός")}
+                Dim c = ScanAny(source), v = t.P(Guid.NewGuid().ToString("N"))
+                EncryptFolder(source, v, Pw, contents:=c)
+                Dim real = New FileInfo(v).Length
+                Assert.InRange(Estimate(c), real, real + 4000 * (c.Entries.Count + 1))
+            Next
+        End Using
+    End Sub
+
     <Fact> Public Sub EmptyFolder()
         Using t As New TempDir()
             Directory.CreateDirectory(t.P("e"))

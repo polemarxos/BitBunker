@@ -105,7 +105,7 @@ Public Class HidePage
         Content.Show_(_job, True)
         _job.Done(title, text_, Theme.Danger)
         Relayout(_job)
-        ScrollControlIntoView(_job)
+        ShowOnScreen(_job)
     End Sub
 
     ' ---------- choices ----------
@@ -183,7 +183,7 @@ Public Class HidePage
                 text_ = Tr("Up to {0} fit in this photo.", Fmt.Bytes(_room))
                 color_ = Theme.Muted
             Else
-                Dim need = HiddenFiles.Estimate(_contents)
+                Dim need = Estimate(_contents)
                 If need > _room Then
                     problem = Tr("Too much: {0} are needed and {1} fit. Choose a larger photo, or the end of the file.", Fmt.Bytes(need), Fmt.Bytes(_room))
                 Else
@@ -225,6 +225,11 @@ Public Class HidePage
         _method.Pick(method)
         _a.Value = password : _b.Value = password : _pw.Value = password
     End Sub
+    Friend ReadOnly Property FitsForTest As Boolean
+        Get
+            Return ShowFit() = ""
+        End Get
+    End Property
     Friend ReadOnly Property OutputForTest As String
         Get
             Return _output.Value
@@ -256,16 +261,16 @@ Public Class HidePage
         _hide.Enabled = False : _mode.Enabled = False
         Content.Show_(_job, True)
         Dim token = _job.Start(Tr("Counting the files..."))
-        ScrollControlIntoView(_job)
+        ShowOnScreen(_job)
         Try
             Dim contents = Await Task.Run(Function() ScanAny(source, token))
             Dim coverSize = New FileInfo(cover).Length
             LockPage.CheckSpace(output, contents.Bytes * 3 + coverSize)
             Dim one = _job.Reporter(Tr("Encrypting..."), contents.Bytes), two = _job.Reporter(Tr("Checking that it opens..."), contents.Bytes)
-            Dim three = _job.Reporter(Tr("Hiding..."), HiddenFiles.Estimate(contents) + coverSize)
+            Dim three = _job.Reporter(Tr("Hiding..."), Estimate(contents) + coverSize)
             Dim result = Await Task.Run(Function() HiddenFiles.Hide(source, contents, cover, output, how, pw, one, two, three, token))
             Log.Write($"Hid files ({how}): {result.Files} files, {result.Bytes} bytes")
-            Dim text_ = output & vbLf & Tr("{0} files, {1}. They were read back and checked.", Fmt.Number(result.Files), Fmt.Bytes(result.Bytes))
+            Dim text_ = output & vbLf & Tr("Files: {0} ({1}). They were read back and checked.", Fmt.Number(result.Files), Fmt.Bytes(result.Bytes))
             If result.Skipped.Count > 0 Then text_ &= vbLf & Tr("{0} links were left out.", result.Skipped.Count)
             text_ &= vbLf & Tr("Your original files and photo are still there. Do not share the original photo: comparing the two shows that something is different.")
             _job.Done(Tr("The files are hidden"), text_, Theme.Good, output)
@@ -300,12 +305,12 @@ Public Class HidePage
         _reveal.Enabled = False : _mode.Enabled = False
         Content.Show_(_job, True)
         Dim token = _job.Start(Tr("Looking for hidden files..."))
-        ScrollControlIntoView(_job)
+        ShowOnScreen(_job)
         Try
             Dim progress = _job.Reporter(Tr("Taking the files out..."), New FileInfo(source).Length)
             Dim result = Await Task.Run(Function() HiddenFiles.Reveal(source, target, pw, progress, token))
             Log.Write($"Revealed {result.Files} files")
-            _job.Done(Tr("The files are back"), target & vbLf & Tr("{0} files, {1}.", Fmt.Number(result.Files), Fmt.Bytes(result.Bytes)), Theme.Good, target)
+            _job.Done(Tr("The files are back"), target & vbLf & Tr("Files: {0} ({1}).", Fmt.Number(result.Files), Fmt.Bytes(result.Bytes)), Theme.Good, target)
             _pw.Wipe()
         Catch ex As OperationCanceledException
             _job.Done(Tr("Cancelled"), Tr("Nothing was changed."), Theme.Warn)
@@ -323,6 +328,6 @@ Public Class HidePage
         _running = False
         _hide.Enabled = True : _reveal.Enabled = True : _mode.Enabled = True
         Relayout(_job)
-        ScrollControlIntoView(_job)
+        ShowOnScreen(_job)
     End Sub
 End Class
