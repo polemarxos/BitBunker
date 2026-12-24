@@ -16,11 +16,89 @@ Public Class NothingHiddenException
     End Sub
 End Class
 
+''' <summary>A long row of small numbers whose lowest bit may be changed: colour values or sound samples.</summary>
+Public MustInherit Class Slots
+    Public MustOverride ReadOnly Property Count As Long
+    ' always asked for in rising order
+    Public MustOverride Function [Get](index As Long) As Byte
+    Public MustOverride Sub [Set](index As Long, value As Byte)
+End Class
+
+Public NotInheritable Class ArraySlots
+    Inherits Slots
+    Private ReadOnly _data As Byte()
+    Public Sub New(data As Byte())
+        _data = data
+    End Sub
+    Public Overrides ReadOnly Property Count As Long
+        Get
+            Return _data.Length
+        End Get
+    End Property
+    Public Overrides Function [Get](index As Long) As Byte
+        Return _data(CInt(index))
+    End Function
+    Public Overrides Sub [Set](index As Long, value As Byte)
+        _data(CInt(index)) = value
+    End Sub
+End Class
+
+''' <summary>The first byte of every group of size_ bytes in a file, through a small window: a whole film's sound does not fit in memory.</summary>
+Public NotInheritable Class FileSlots
+    Inherits Slots
+    Implements IDisposable
+    Private ReadOnly _file As FileStream
+    Private ReadOnly _size As Integer
+    Private ReadOnly _window((1 << 20) - 1) As Byte
+    Private _start As Long = -1
+    Private _filled As Integer
+    Private _changed As Boolean
+    Public Sub New(path_ As String, size_ As Integer, writing As Boolean)
+        _file = New FileStream(path_, FileMode.Open, If(writing, FileAccess.ReadWrite, FileAccess.Read), FileShare.None, 1)
+        _size = size_
+    End Sub
+    Public Overrides ReadOnly Property Count As Long
+        Get
+            Return _file.Length \ _size
+        End Get
+    End Property
+    Private Function Place(index As Long) As Integer
+        Dim at = index * _size
+        If _start < 0 OrElse at < _start OrElse at >= _start + _filled Then
+            Save()
+            _start = (at \ _window.Length) * _window.Length
+            _file.Position = _start
+            _filled = _file.ReadAtLeast(_window, _window.Length, throwOnEndOfStream:=False)
+        End If
+        Return CInt(at - _start)
+    End Function
+    Private Sub Save()
+        If Not _changed Then Return
+        _file.Position = _start
+        _file.Write(_window, 0, _filled)
+        _changed = False
+    End Sub
+    Public Overrides Function [Get](index As Long) As Byte
+        Return _window(Place(index))
+    End Function
+    Public Overrides Sub [Set](index As Long, value As Byte)
+        _window(Place(index)) = value
+        _changed = True
+    End Sub
+    Public Sub Dispose() Implements IDisposable.Dispose
+        Try
+            Save()
+        Finally
+            _file.Dispose()
+        End Try
+    End Sub
+End Class
+
 ''' <summary>
-''' Hides an encrypted .vault in the pixels of a picture, or behind the end of any file.
+''' Hides an encrypted .vault in the pixels of a picture, in the samples of a sound, or behind the end of any file.
 ''' Both start from 40 bytes that look random: salt (16) | length (8, masked) | check (16). The rest is masked too, so
-''' no recognisable mark is left. In a picture every bit goes to the lowest bit of one colour value, at a place that
-''' only the password gives, spread evenly over the whole picture.
+''' no recognisable mark is left. Inside, every bit goes to the lowest bit of one colour value or sample, at a place that
+''' only the password gives, spread evenly over the whole picture or sound.
 ''' </summary>
 Public Module Stego
 
@@ -121,8 +199,12 @@ Public Module Stego
 
     ''' <summary>Changes the samples (3 per pixel) so that they hold the payload.</summary>
     Public Sub HideInSamples(samples As Byte(), payload As Byte(), password As String, Optional token As CancellationToken = Nothing)
-        Dim room = CLng(samples.Length) - HeadBits, bits = CLng(payload.Length) * 8
-        If room < bits OrElse bits = 0 Then Throw New InvalidDataException(Tr("The files do not fit in this picture."))
+        HideInSlots(New ArraySlots(samples), payload, password, token)
+    End Sub
+
+    Public Sub HideInSlots(samples As Slots, payload As Byte(), password As String, Optional token As CancellationToken = Nothing)
+        Dim room = samples.Count - HeadBits, bits = CLng(payload.Length) * 8
+        If room < bits OrElse bits = 0 Then Throw New InvalidDataException(Tr("The files do not fit inside this file."))
         Dim salt = RandomNumberGenerator.GetBytes(16)
         Using keys_ As New Keys(password, salt)
             Dim head = MakeHead(salt, payload.Length, keys_)
@@ -145,8 +227,8 @@ Public Module Stego
     End Sub
 
     ''' <summary>One up or one down at random when the bit is not right already: less visible to analysis than always overwriting.</summary>
-    Private Sub SetBit(samples As Byte(), at As Long, bit As Integer, up As Integer)
-        Dim v = CInt(samples(CInt(at)))
+    Private Sub SetBit(samples As Slots, at As Long, bit As Integer, up As Integer)
+        Dim v = CInt(samples.Get(at))
         If (v And 1) = bit Then Return
         If v = 0 Then
             v = 1
@@ -155,24 +237,28 @@ Public Module Stego
         Else
             v += If(up = 1, 1, -1)
         End If
-        samples(CInt(at)) = CByte(v)
+        samples.Set(at, CByte(v))
     End Sub
 
     Public Function RevealFromSamples(samples As Byte(), password As String, Optional token As CancellationToken = Nothing) As Byte()
-        If samples.Length <= HeadBits Then Throw New NothingHiddenException()
+        Return RevealFromSlots(New ArraySlots(samples), password, token)
+    End Function
+
+    Public Function RevealFromSlots(samples As Slots, password As String, Optional token As CancellationToken = Nothing) As Byte()
+        If samples.Count <= HeadBits Then Throw New NothingHiddenException()
         Dim head(HeadSize - 1) As Byte
         For i = 0 To HeadBits - 1
-            If (samples(i) And 1) = 1 Then head(i \ 8) = head(i \ 8) Or CByte(1 << (i And 7))
+            If (samples.Get(i) And 1) = 1 Then head(i \ 8) = head(i \ 8) Or CByte(1 << (i And 7))
         Next
         Using keys_ As New Keys(password, head.AsSpan(0, 16).ToArray())
-            Dim length = ReadHead(head, keys_), room = CLng(samples.Length) - HeadBits
+            Dim length = ReadHead(head, keys_), room = samples.Count - HeadBits
             If length <= 0 OrElse length > room \ 8 Then Throw New NothingHiddenException()
             Dim body(CInt(length) - 1) As Byte, bits = length * 8, from = 0L
             For i = 0L To bits - 1
                 If (i And &HFFFFF) = 0 Then token.ThrowIfCancellationRequested()
                 Dim until_ = (i + 1) * room \ bits
                 Dim at = HeadBits + from + ((CLng(keys_.Places.NextUInt32()) * (until_ - from)) >> 32)
-                If (samples(CInt(at)) And 1) = 1 Then body(CInt(i \ 8)) = body(CInt(i \ 8)) Or CByte(1 << CInt(i And 7))
+                If (samples.Get(at) And 1) = 1 Then body(CInt(i \ 8)) = body(CInt(i \ 8)) Or CByte(1 << CInt(i And 7))
                 from = until_
             Next
             keys_.Body.Mask(body, body.Length)

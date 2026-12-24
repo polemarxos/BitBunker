@@ -541,6 +541,13 @@ Public Class Choices
     Inherits Row
     Private ReadOnly _items As New List(Of FlatButton)
     Public Event Changed(index As Integer)
+    ''' <summary>Only shows the choice.</summary>
+    Public Sub Mark(index As Integer)
+        For i = 0 To _items.Count - 1
+            _items(i).Look = If(i = index, Look.Primary, Look.Normal)
+            _items(i).Invalidate()
+        Next
+    End Sub
     Public Sub Pick(index As Integer)
         _items(index).PerformClick()
     End Sub
@@ -553,10 +560,7 @@ Public Class Choices
             Dim b As New FlatButton(names(i), If(i = selected, Look.Primary, Look.Normal)) With {.AccessibleRole = AccessibleRole.RadioButton}
             AddHandler b.Click, Sub()
                                     If b.Look = Look.Primary Then Return
-                                    For Each other In _items
-                                        other.Look = If(other Is b, Look.Primary, Look.Normal)
-                                        other.Invalidate()
-                                    Next
+                                    Mark(index)
                                     RaiseEvent Changed(index)
                                 End Sub
             _items.Add(b)

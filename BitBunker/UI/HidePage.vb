@@ -12,10 +12,12 @@ Public Class HidePage
     Private ReadOnly _hide As New Card()
     Private ReadOnly _what As New DropArea(Tr("Drop the folder or file to hide"), Tr("or click to choose a folder"), "folder")
     Private ReadOnly _whatFile As New FlatButton(Tr("Choose a single file"), Look.Normal, "file")
-    Private ReadOnly _cover As New DropArea(Tr("Drop the photo that will carry it"), Tr("JPG, PNG or BMP; for a lot of data also a video or another file"), "picture")
-    Private ReadOnly _method As New Choices(0, Tr("Inside the pixels"), Tr("At the end of the file"))
+    Private ReadOnly _cover As New DropArea(Tr("Drop the file that will carry it"), Tr("A photo, a song, a video or any other file"), "picture")
+    Private ReadOnly _method As New Choices(0, Tr("Inside it"), Tr("At the end of the file"))
     Private ReadOnly _methodNote As New TextLine("", Theme.Small, True)
     Private ReadOnly _fit As New TextLine("", Theme.Bold)
+    Private ReadOnly _install As New FlatButton(Tr("Install ffmpeg"), Look.Normal, "in")
+    Private ReadOnly _tool As New Stack(New TextLine(Tr("Free and open source, about 200 MB. It is downloaded once into the ""tools"" folder of the app."), Theme.Small, True), New Row(Nothing, _install))
     Private ReadOnly _output As New Field(Tr("Save as"))
     Private ReadOnly _pickOutput As New FlatButton(Tr("Change..."))
     Private ReadOnly _a As New Field(Tr("Password"), True)
@@ -24,20 +26,24 @@ Public Class HidePage
     Private ReadOnly _go As New FlatButton(Tr("Hide"), Look.Primary, "eyeoff")
     ' reveal
     Private ReadOnly _reveal As New Card()
-    Private ReadOnly _from As New DropArea(Tr("Drop the photo or file here"), Tr("or click to choose one"), "picture")
+    Private ReadOnly _from As New DropArea(Tr("Drop the file here"), Tr("or click to choose one; older .vault files open here too"), "picture")
     Private ReadOnly _target As New Field(Tr("Put the files into"))
     Private ReadOnly _pickTarget As New FlatButton(Tr("Change..."))
     Private ReadOnly _pw As New Field(Tr("Password"), True)
     Private ReadOnly _goReveal As New FlatButton(Tr("Reveal"), Look.Primary, "eye")
     Private ReadOnly _job As New JobCard()
     Private _running As Boolean
-    Private _how As HideMethod = HideMethod.InPixels
+    Private _how As HideMethod = HideMethod.Inside
+    Private _kind As CoverKind = CoverKind.Other
+    Private _sound As SoundInfo
     Private _contents As FolderScan
-    Private _room As Long = -1
+    Private Const Nowhere As Long = -1      ' nothing can go inside
+    Private Const Unknown As Long = -2      ' not measured yet
+    Private _room As Long = Nowhere
 
     Public Sub New()
-        MyBase.New(Tr("Hide in a photo"), Tr("Puts encrypted files inside an ordinary photo or video that still opens normally."))
-        _hide.AddAll(_what, New Row(Nothing, _whatFile), _cover, Labeled(Tr("Where"), _method), _methodNote, _fit,
+        MyBase.New(Tr("Hide in a file"), Tr("Puts encrypted files inside an ordinary photo, song, video or any other file, which still opens normally."))
+        _hide.AddAll(_what, New Row(Nothing, _whatFile), _cover, Labeled(Tr("Where"), _method), _methodNote, _fit, _tool,
                      Labeled(Tr("Save as"), New Row(_output, _output, _pickOutput)), Labeled(Tr("Password"), _a), _bar, Labeled(Tr("Password again"), _b),
                      New TextLine(Tr("If you forget the password, nobody can open the files again."), Theme.Small, True), Stack.Spaced(New Row(Nothing, _go) With {.ToRight = True}, 4))
         _reveal.AddAll(_from, Labeled(Tr("Put the files into"), New Row(_target, _target, _pickTarget)), Labeled(Tr("Password"), _pw), Stack.Spaced(New Row(Nothing, _goReveal) With {.ToRight = True}, 4))
@@ -45,6 +51,7 @@ Public Class HidePage
         Content.Show_(_reveal, False)
         Content.Show_(_job, False)
         _hide.Show_(_fit, False)
+        AddHandler _install.Click, Sub() InstallAndMeasure()
         AddHandler _mode.Changed, Sub(i) ShowMode(i)
         AddHandler _what.Click, Sub()
                                     Dim p = Shell.PickFolder(FindForm(), Tr("Choose the folder to hide"))
@@ -56,12 +63,12 @@ Public Class HidePage
                                         If p <> "" Then ChooseWhat(p)
                                     End Sub
         AddHandler _cover.Click, Sub()
-                                     Dim p = Shell.PickFile(FindForm(), Tr("Choose the photo or video"), True)
+                                     Dim p = Shell.PickFile(FindForm(), Tr("Choose the file that will carry it"), True)
                                      If p <> "" Then ChooseCover(p)
                                  End Sub
         AddHandler _cover.Dropped, Sub(p) ChooseCover(p)
         AddHandler _method.Changed, Sub(i)
-                                        _how = If(i = 0, HideMethod.InPixels, HideMethod.BehindFile)
+                                        _how = If(i = 0, HideMethod.Inside, HideMethod.BehindFile)
                                         MethodChanged()
                                     End Sub
         AddHandler _pickOutput.Click, Sub()
@@ -73,7 +80,7 @@ Public Class HidePage
         AddHandler _b.Accepted, Sub() HideNow()
         AddHandler _go.Click, Sub() HideNow()
         AddHandler _from.Click, Sub()
-                                    Dim p = Shell.PickFile(FindForm(), Tr("Choose the photo or video"), True)
+                                    Dim p = Shell.PickFile(FindForm(), Tr("Choose the file that will carry it"), True)
                                     If p <> "" Then ChooseFrom(p)
                                 End Sub
         AddHandler _from.Dropped, Sub(p) ChooseFrom(p)
@@ -95,6 +102,7 @@ Public Class HidePage
 
     Friend Sub ShowMode(index As Integer)
         If _running Then Return
+        _mode.Mark(index)
         Content.Show_(_hide, index = 0)
         Content.Show_(_reveal, index = 1)
         Content.Show_(_job, False)
@@ -136,39 +144,95 @@ Public Class HidePage
         ShowFit()
     End Function
 
-    Friend Sub ChooseCover(file_ As String)
+    Friend Async Function ChooseCover(file_ As String) As Task
         If _running Then Return
         If Not File.Exists(file_) Then
-            Report(Tr("Not yet"), Tr("Choose a photo or a video, not a folder."))
+            Report(Tr("Not yet"), Tr("Choose a file, not a folder."))
             Return
         End If
         Content.Show_(_job, False)
         _cover.Chosen = Path.GetFullPath(file_)
-        _room = -1
-        If PixelData.IsPicture(file_) Then
+        _kind = KindOf(file_)
+        _sound = Nothing
+        _room = Nowhere
+        Dim size = Fmt.Bytes(New FileInfo(file_).Length)
+        _cover.Detail = size
+        If _kind = CoverKind.Picture Then
             Try
                 Dim s = PixelData.SizeOf(file_)
                 _room = Capacity(s.Width, s.Height)
-                _cover.Detail = $"{s.Width} × {s.Height} · " & Fmt.Bytes(New FileInfo(file_).Length)
+                _cover.Detail = $"{s.Width} × {s.Height} · " & size
             Catch ex As Exception
                 Log.Write("Could not read a picture", ex)
-                _cover.Detail = Fmt.Bytes(New FileInfo(file_).Length)
             End Try
-        Else
-            _cover.Detail = Fmt.Bytes(New FileInfo(file_).Length)
+        ElseIf _kind = CoverKind.Sound OrElse _kind = CoverKind.Video Then
+            _room = Unknown
         End If
         _cover.Invalidate()
-        If _room < 0 AndAlso _how = HideMethod.InPixels Then _method.Pick(1)
+        If _room = Nowhere AndAlso _how = HideMethod.Inside Then _method.Pick(1)
         MethodChanged()
-    End Sub
+        If _room = Unknown Then Await Measure()
+    End Function
+
+    ''' <summary>Asks ffmpeg how long the sound is, to know how much fits.</summary>
+    Private Async Function Measure() As Task
+        If Not FfmpegSupport.IsReady() Then Return
+        Dim mine = _cover.Chosen, found As SoundInfo = Nothing
+        Try
+            found = Await Task.Run(Function() Media.Probe(mine))
+        Catch ex As Exception
+            Log.Write("Could not read a sound", ex)
+        End Try
+        If _cover.Chosen <> mine Then Return
+        _sound = found
+        _room = If(found Is Nothing, Nowhere, found.Room)
+        ShowFit()
+    End Function
+
+    Private Async Function GetFfmpeg() As Task(Of Boolean)
+        _running = True
+        _hide.Enabled = False : _reveal.Enabled = False : _mode.Enabled = False
+        Content.Show_(_job, True)
+        Dim token = _job.Start(Tr("Downloading ffmpeg..."))
+        ShowOnScreen(_job)
+        Try
+            Await FfmpegSupport.InstallAsync(_job.Loader(Tr("Downloading ffmpeg...")), token)
+            _job.Done(Tr("ffmpeg is ready"), Tr("It is in the ""tools"" folder of the app."), Theme.Good)
+            Return True
+        Catch ex As OperationCanceledException
+            _job.Done(Tr("Cancelled"), Tr("Nothing was changed."), Theme.Warn)
+        Catch ex As Exception
+            Log.Write("ffmpeg could not be installed", ex)
+            _job.Done(Tr("ffmpeg could not be downloaded"), ex.Message, Theme.Danger)
+        Finally
+            EndJob()
+        End Try
+        Return False
+    End Function
+
+    Private Async Function InstallAndMeasure() As Task
+        If _running Then Return
+        If Await GetFfmpeg() Then
+            If _room = Unknown Then Await Measure()
+            ShowFit()
+        End If
+    End Function
 
     Private Sub MethodChanged()
-        _methodNote.Say(If(_how = HideMethod.InPixels,
-            Tr("Hard to notice, for small amounts. The photo is saved as a new PNG. Send it as a file: apps that shrink or convert photos destroy what is hidden."),
-            Tr("For any amount, also videos. It looks and plays the same, but the file is larger, and an expert can see that something was added.")))
+        Dim note = Tr("For any file and any amount. It opens and plays the same, but it is larger, and an expert can see that something was added.")
+        If _how = HideMethod.Inside Then
+            Select Case _kind
+                Case CoverKind.Picture : note = Tr("Hidden in the pixels: hard to notice, for small amounts. Saved as a new PNG.")
+                Case CoverKind.Sound : note = Tr("Hidden in the sound itself, too quiet to hear. Saved as FLAC, which is larger than an MP3 but loses nothing.")
+                Case CoverKind.Video : note = Tr("Hidden in the film's sound, too quiet to hear. The picture is copied exactly as it is. Saved as MKV, a little larger.")
+                Case Else : note = Tr("Hard to notice, for small amounts. Works with photos, sound and video.")
+            End Select
+            note &= " " & Tr("Send it as a file: apps that shrink or convert it destroy what is hidden.")
+        End If
+        _methodNote.Say(note)
         If _cover.Chosen <> "" Then
             Dim folder = Path.GetDirectoryName(_cover.Chosen), name_ = Path.GetFileNameWithoutExtension(_cover.Chosen)
-            _output.Value = Shell.FreePath(Path.Combine(folder, name_ & " (2)" & If(_how = HideMethod.InPixels, ".png", Path.GetExtension(_cover.Chosen))))
+            _output.Value = Shell.FreePath(Path.Combine(folder, name_ & " (2)" & If(_how = HideMethod.Inside, InsideEnding(_kind), Path.GetExtension(_cover.Chosen))))
         End If
         ShowFit()
     End Sub
@@ -176,16 +240,22 @@ Public Class HidePage
     ''' <summary>"" when the choice works.</summary>
     Private Function ShowFit() As String
         Dim text_ = "", color_ = Theme.Good, problem = ""
-        If _how = HideMethod.InPixels AndAlso _cover.Chosen <> "" Then
-            If _room < 0 Then
-                problem = Tr("Pixels work only with a JPG, PNG or BMP picture.")
+        Dim missing = _how = HideMethod.Inside AndAlso _room = Unknown AndAlso Not FfmpegSupport.IsReady()
+        _hide.Show_(_tool, missing)
+        If _how = HideMethod.Inside AndAlso _cover.Chosen <> "" Then
+            If missing Then
+                problem = Tr("Sound and video need ffmpeg. Install it with the button, or use the end of the file.")
+            ElseIf _room = Unknown Then
+                problem = Tr("Measuring the sound...")
+            ElseIf _room < 0 Then
+                problem = If(_kind = CoverKind.Video OrElse _kind = CoverKind.Sound, Tr("There is no sound in this file. Use the end of the file instead."), Tr("Nothing can go inside this kind of file. Use the end of the file."))
             ElseIf _contents Is Nothing Then
-                text_ = Tr("Up to {0} fit in this photo.", Fmt.Bytes(_room))
+                text_ = Tr("Up to {0} fit inside.", Fmt.Bytes(_room))
                 color_ = Theme.Muted
             Else
                 Dim need = Estimate(_contents)
                 If need > _room Then
-                    problem = Tr("Too much: {0} are needed and {1} fit. Choose a larger photo, or the end of the file.", Fmt.Bytes(need), Fmt.Bytes(_room))
+                    problem = Tr("Too much: {0} are needed and {1} fit. Choose a larger file, or the end of the file.", Fmt.Bytes(need), Fmt.Bytes(_room))
                 Else
                     Dim part = need / _room
                     text_ = Tr("It fits: {0} of {1}.", Fmt.Bytes(need), Fmt.Bytes(_room))
@@ -208,14 +278,14 @@ Public Class HidePage
     Friend Sub ChooseFrom(file_ As String)
         If _running Then Return
         If Not File.Exists(file_) Then
-            Report(Tr("Not yet"), Tr("Choose a photo or a video, not a folder."))
+            Report(Tr("Not yet"), Tr("Choose a file, not a folder."))
             Return
         End If
         Content.Show_(_job, False)
         _from.Chosen = Path.GetFullPath(file_)
         _from.Detail = Fmt.Bytes(New FileInfo(file_).Length)
         _from.Invalidate()
-        _target.Value = Shell.FreePath(Path.Combine(Path.GetDirectoryName(_from.Chosen), Tr("Revealed files")))
+        _target.Value = Shell.FreePath(Path.Combine(Path.GetDirectoryName(_from.Chosen), If(LooksLikeVault(file_), Path.GetFileNameWithoutExtension(file_), Tr("Revealed files"))))
         _pw.Box.Focus()
     End Sub
 
@@ -230,6 +300,11 @@ Public Class HidePage
             Return ShowFit() = ""
         End Get
     End Property
+    Friend ReadOnly Property TargetForTest As String
+        Get
+            Return _target.Value
+        End Get
+    End Property
     Friend ReadOnly Property OutputForTest As String
         Get
             Return _output.Value
@@ -242,7 +317,7 @@ Public Class HidePage
         If source = "" Then
             problem = Tr("Choose what to hide first.")
         ElseIf cover = "" Then
-            problem = Tr("Choose the photo or video that will carry it.")
+            problem = Tr("Choose the file that will carry it.")
         ElseIf output = "" OrElse Not Path.IsPathFullyQualified(output) Then
             problem = Tr("Choose where to save the new file.")
         Else
@@ -254,7 +329,7 @@ Public Class HidePage
             Return
         End If
         ' any other ending would mean that Windows shows it with the wrong program
-        Dim ending = If(how = HideMethod.InPixels, ".png", Path.GetExtension(cover))
+        Dim ending = If(how = HideMethod.Inside, InsideEnding(_kind), Path.GetExtension(cover))
         If Not output.EndsWith(ending, StringComparison.OrdinalIgnoreCase) Then output &= ending
 
         _running = True
@@ -265,18 +340,20 @@ Public Class HidePage
         Try
             Dim contents = Await Task.Run(Function() ScanAny(source, token))
             Dim coverSize = New FileInfo(cover).Length
-            LockPage.CheckSpace(output, contents.Bytes * 3 + coverSize)
+            ' inside sound, the plain samples need room for a while, twice: to hide and to check
+            Dim samples = If(how = HideMethod.Inside AndAlso _sound IsNot Nothing, CLng(_sound.Seconds * _sound.Rate) * _sound.Channels * 2, 0L)
+            JobCard.CheckSpace(output, contents.Bytes * 3 + coverSize + samples * 2)
             Dim one = _job.Reporter(Tr("Encrypting..."), contents.Bytes), two = _job.Reporter(Tr("Checking that it opens..."), contents.Bytes)
             Dim three = _job.Reporter(Tr("Hiding..."), Estimate(contents) + coverSize)
             Dim result = Await Task.Run(Function() HiddenFiles.Hide(source, contents, cover, output, how, pw, one, two, three, token))
             Log.Write($"Hid files ({how}): {result.Files} files, {result.Bytes} bytes")
             Dim text_ = output & vbLf & Tr("Files: {0} ({1}). They were read back and checked.", Fmt.Number(result.Files), Fmt.Bytes(result.Bytes))
             If result.Skipped.Count > 0 Then text_ &= vbLf & Tr("{0} links were left out.", result.Skipped.Count)
-            text_ &= vbLf & Tr("Your original files and photo are still there. Do not share the original photo: comparing the two shows that something is different.")
+            text_ &= vbLf & Tr("The originals are still there. Do not share the original of the file that carries them: comparing the two shows that something is different.")
             _job.Done(Tr("The files are hidden"), text_, Theme.Good, output)
             _a.Wipe() : _b.Wipe()
-            _what.Chosen = "" : _cover.Chosen = "" : _output.Value = "" : _contents = Nothing : _room = -1
-            ShowFit()
+            _what.Chosen = "" : _cover.Chosen = "" : _output.Value = "" : _contents = Nothing : _room = Nowhere : _kind = CoverKind.Other : _sound = Nothing
+            MethodChanged()
         Catch ex As OperationCanceledException
             _job.Done(Tr("Cancelled"), Tr("Nothing was changed."), Theme.Warn)
         Catch ex As Exception
@@ -289,9 +366,9 @@ Public Class HidePage
 
     Friend Async Function RevealNow() As Task
         If _running Then Return
-        Dim source = _from.Chosen, target = _target.Value.Trim(), pw = _pw.Value, problem = ""
+        Dim source = _from.Chosen, target = _target.Value.Trim(), pw = _pw.Value, problem = "", needs = False
         If source = "" Then
-            problem = Tr("Choose the photo or file first.")
+            problem = Tr("Choose the file first.")
         ElseIf target = "" OrElse Not Path.IsPathFullyQualified(target) Then
             problem = Tr("Choose where the files should go.")
         ElseIf pw = "" Then
@@ -307,6 +384,7 @@ Public Class HidePage
         Dim token = _job.Start(Tr("Looking for hidden files..."))
         ShowOnScreen(_job)
         Try
+            FfmpegSupport.IsReady()
             Dim progress = _job.Reporter(Tr("Taking the files out..."), New FileInfo(source).Length)
             Dim result = Await Task.Run(Function() HiddenFiles.Reveal(source, target, pw, progress, token))
             Log.Write($"Revealed {result.Files} files")
@@ -314,6 +392,9 @@ Public Class HidePage
             _pw.Wipe()
         Catch ex As OperationCanceledException
             _job.Done(Tr("Cancelled"), Tr("Nothing was changed."), Theme.Warn)
+        Catch ex As NeedsFfmpegException
+            needs = True
+            _job.Done(Tr("Nothing at the end of the file"), Tr("To look inside sound and video too, BitBunker needs ffmpeg."), Theme.Warn)
         Catch ex As NothingHiddenException
             _job.Done(Tr("Nothing found"), ex.Message, Theme.Warn)
         Catch ex As Exception
@@ -322,6 +403,9 @@ Public Class HidePage
         Finally
             EndJob()
         End Try
+        If needs AndAlso AskDialog.Ask(FindForm(), Tr("Look inside too?"), Tr("Nothing was found at the end of the file. Something may still be hidden inside the sound, and looking there needs ffmpeg.") & vbLf & Tr("Free and open source, about 200 MB. It is downloaded once into the ""tools"" folder of the app."), Tr("Install ffmpeg"), Tr("Cancel")) Then
+            If Await GetFfmpeg() Then Await RevealNow()
+        End If
     End Function
 
     Private Sub EndJob()

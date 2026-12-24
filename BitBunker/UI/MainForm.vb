@@ -54,12 +54,10 @@ Public Class MainForm
         Dim name_ As New SideLabel("BitBunker", New Font("Segoe UI Semibold", 14.0F * Theme.Extra), Color.White) With {.Location = New Point(Px(70), Px(20))}
         Dim sub_ As New SideLabel(Tr("Folder encryption"), Theme.Small, Theme.SideMuted) With {.Location = New Point(Px(70), Px(20) + name_.Height)}
         _side.Controls.AddRange({logo, name_, sub_})
-        Dim lockPage_ As New LockPage(), unlock_ As New UnlockPage(), vaults_ As New VaultsPage(), hide_ As New HidePage(), settings_ As New SettingsPage()
+        Dim vaults_ As New VaultsPage(), hide_ As New HidePage(), settings_ As New SettingsPage()
         AddHandler settings_.LookChanged, Sub() BeginInvoke(Sub() ChangeLook())
-        AddNav(Tr("Lock a folder"), "lock", lockPage_)
-        AddNav(Tr("Unlock"), "unlock", unlock_)
         AddNav(Tr("Hidden drives"), "drive", vaults_)
-        AddNav(Tr("Hide in a photo"), "picture", hide_)
+        AddNav(Tr("Hide in a file"), "eyeoff", hide_)
         AddNav(Tr("Settings"), "gear", settings_)
         Dim w = Px(220)
         For Each b In _nav
@@ -141,17 +139,16 @@ Public Class MainForm
         Build()
     End Sub
 
-    ''' <summary>A .vault file given on the command line ("Open with").</summary>
+    ''' <summary>A vault, a .vault file or a file that carries something, given on the command line ("Open with").</summary>
     Public Sub OpenArgument(file_ As String)
         If VaultStore.IsVault(file_) Then
-            Go(2)
-            DirectCast(_pages(2), VaultsPage).AddExisting(file_)
-        ElseIf Directory.Exists(file_) Then
             Go(0)
-            DirectCast(_pages(0), LockPage).Choose(file_)
+            DirectCast(_pages(0), VaultsPage).AddExisting(file_)
         ElseIf File.Exists(file_) Then
             Go(1)
-            DirectCast(_pages(1), UnlockPage).Choose(file_)
+            Dim page_ = DirectCast(_pages(1), HidePage)
+            page_.ShowMode(1)
+            page_.ChooseFrom(file_)
         End If
     End Sub
 
@@ -161,9 +158,9 @@ Public Class MainForm
     End Sub
 
     Private Sub SessionChanged()
-        If _nav.Count < 3 Then Return
-        _nav(2).Badge = Session.Count
-        _nav(2).Invalidate()
+        If _nav.Count < 1 Then Return
+        _nav(0).Badge = Session.Count
+        _nav(0).Invalidate()
         _tray.Text = If(Session.Count = 0, "BitBunker", Tr("BitBunker: {0} open", Session.Count))
         If Not Visible AndAlso Session.Count = 0 AndAlso _tray.Visible AndAlso Not _quitting Then _tray.Text = "BitBunker"
     End Sub

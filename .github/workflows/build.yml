@@ -46,7 +46,7 @@ jobs:
         run: |
           $env:BITBUNKER_TEST_SCALE = ''
           $p = Start-Process dist/app/BitBunker.exe -ArgumentList '--selftest', "$PWD/check/drive", 'drive' -PassThru
-          if (-not $p.WaitForExit(420000)) { $p.Kill(); "TIMEOUT" }
+          if (-not $p.WaitForExit(900000)) { $p.Kill(); "TIMEOUT" }
           Get-Content check/drive/selftest.txt -Encoding utf8
           Get-Content check/drive/data/app.log -Encoding utf8
           Remove-Item dist/app/tools -Recurse -Force -ErrorAction SilentlyContinue

@@ -24,7 +24,7 @@ Public Module SelfTest
 
     Private Sub Wait(job As Task)
         Dim w = Stopwatch.StartNew()
-        While Not job.IsCompleted AndAlso w.Elapsed.TotalMinutes < 3
+        While Not job.IsCompleted AndAlso w.Elapsed.TotalMinutes < 6
             Application.DoEvents()
             Threading.Thread.Sleep(5)
         End While
@@ -43,6 +43,8 @@ Public Module SelfTest
             Directory.CreateDirectory(work)
             If options.Contains("drive") Then
                 DriveTest(work)
+                CrashTest(work)
+                MediaTest(work)
             Else
                 For Each language_ In {"el", "en"}
                     For Each look In {1, 2}
@@ -127,40 +129,9 @@ Public Module SelfTest
         Dim f As New MainForm()
         f.Show()
         Application.DoEvents()
-        Dim lock_ = DirectCast(f.PageAt(0), LockPage), unlock_ = DirectCast(f.PageAt(1), UnlockPage), vaults_ = DirectCast(f.PageAt(2), VaultsPage)
+        Dim vaults_ = DirectCast(f.PageAt(0), VaultsPage)
 
-        Picture(f, tag & "1-lock-empty")
-        Wait(lock_.Go())
-        lock_.FillForTest(src, "short", "short", False)
-        Wait(lock_.Go())
-        Check(tag & "short password refused", Not File.Exists(src & ".vault"))
-        lock_.FillForTest(src, pw, pw & "x", False)
-        Wait(lock_.Go())
-        Check(tag & "different passwords refused", Not File.Exists(src & ".vault"))
-        lock_.FillForTest(src, pw, pw, True)
-        lock_.AutoScrollPosition = Point.Empty
-        Picture(f, tag & "2-lock-filled")
-        reply = False
-        Wait(lock_.Go())
-        Check(tag & "No = nothing happens", Not File.Exists(src & ".vault") AndAlso Directory.Exists(src))
-        reply = True
-        Wait(lock_.Go())
-        Check(tag & "locked and original deleted", File.Exists(src & ".vault") AndAlso Not Directory.Exists(src))
-        Picture(f, tag & "3-lock-done")
-
-        f.Go(1)
-        unlock_.FillForTest(src & ".vault", "wrong password")
-        Wait(unlock_.Go(False))
-        Check(tag & "wrong password", Not Directory.Exists(src))
-        Picture(f, tag & "4-unlock-wrong")
-        unlock_.FillForTest(src & ".vault", pw)
-        Wait(unlock_.Go(True))
-        Check(tag & "check writes nothing", Not Directory.Exists(src))
-        Wait(unlock_.Go(False))
-        Check(tag & "unlocked", File.Exists(Path.Combine(src, "Φωτογραφίες", "Καλοκαίρι.jpg")) AndAlso File.ReadAllText(Path.Combine(src, "Σημειώσεις.txt")) = "γειά σου")
-        Picture(f, tag & "5-unlock-done")
-
-        f.Go(2)
+        f.Go(0)
         Picture(f, tag & "6-drives-empty")
         Dim v = Path.Combine(root, If(language_ = "el", "Το χρηματοκιβώτιό μου", "My safe")), v2 = Path.Combine(root, "Backup 2026")
         VaultStore.Create(v, pw)
@@ -169,7 +140,7 @@ Public Module SelfTest
         vaults_.AddExisting(v2)
         AppSettings.Current.Remember(Path.Combine(root, "USB"))
         VaultsPage.ReadyOverride = True
-        f.Go(2)
+        f.Go(0)
         Session.Add(v, New MountedVault(VaultStore.Open(v, pw), ""))
         Picture(f, tag & "7-drives")
 
@@ -189,13 +160,13 @@ Public Module SelfTest
             Check(tag & "files are there after locking", again.Totals().Files = 5, again.Totals().ToString())
         End Using
 
-        HideTest(f, DirectCast(f.PageAt(3), HidePage), root, src, pw, tag)
+        HideTest(f, DirectCast(f.PageAt(1), HidePage), root, src, pw, tag)
 
-        f.Go(4)
+        f.Go(2)
         Picture(f, tag & "9-settings")
         ' small window: everything must still be reachable by scrolling
         f.Size = f.MinimumSize
-        For i = 0 To 4
+        For i = 0 To 2
             f.Go(i)
             Picture(f, tag & "small-" & i)
         Next
@@ -204,7 +175,7 @@ Public Module SelfTest
                                                                                                 End Sub), DialogBase),
                        New NewPasswordDialog(Tr("Change password"), "Backup 2026", Tr("Change password"), True, Sub(x, y)
                                                                                                                 End Sub),
-                       New AskDialog(Tr("Delete the original afterwards?"), Tr("After the .vault file has been made and checked, this folder is deleted for good:") & vbLf & vbLf & src, Tr("Lock and delete"), Tr("Cancel"), True)}
+                       New AskDialog(Tr("Delete from the vault?"), src & vbLf & Tr("This cannot be undone."), Tr("Delete"), Tr("Cancel"), True)}
             d.Show()
             Picture(d, tag & "dialog-" & d.GetType().Name)
             d.Close()
@@ -236,11 +207,11 @@ Public Module SelfTest
             b.Save(jpg, Imaging.ImageFormat.Jpeg)
         End Using
         Dim small_ = Path.Combine(src, "Συμβόλαιο.pdf")
-        f.Go(3)
+        f.Go(1)
         Picture(f, tag & "a-hide-empty")
         Wait(page_.HideNow())
         Wait(page_.ChooseWhat(src))
-        page_.ChooseCover(jpg)
+        Wait(page_.ChooseCover(jpg))
         page_.FillForTest(pw, 0)
         Dim made = page_.OutputForTest
         Check(tag & "says that it does not fit", Not page_.FitsForTest)
@@ -263,7 +234,7 @@ Public Module SelfTest
         Check(tag & "photo looks the same and stands upright", most = 1 AndAlso c.Width = 1800 AndAlso c.Height = 2400, $"largest difference {most}, {c.Width}x{c.Height}")
 
         Wait(page_.ChooseWhat(src))
-        page_.ChooseCover(jpg)
+        Wait(page_.ChooseCover(jpg))
         page_.FillForTest(pw, 1)
         Dim behind = page_.OutputForTest
         Wait(page_.HideNow())
@@ -289,7 +260,23 @@ Public Module SelfTest
         Wait(page_.RevealNow())
         Check(tag & "revealed from behind the file", File.Exists(Path.Combine(out_ & " (2)", "Φωτογραφίες", "Καλοκαίρι.jpg")))
         Check(tag & "no leftovers", Directory.GetFiles(root, "*.part").Length = 0)
+        ' a locked folder from the first test versions still opens
+        Dim old = Path.Combine(root, "Παλιό.vault")
+        EncryptFolder(src, old, pw)
+        page_.ChooseFrom(old)
+        page_.FillForTest(pw, 0)
+        Wait(page_.RevealNow())
+        Check(tag & "an older .vault file opens", File.Exists(Path.Combine(root, "Παλιό", "Φωτογραφίες", "Καλοκαίρι.jpg")))
+
+        ' a song without ffmpeg: the page offers to install it
+        Dim song = Path.Combine(root, "song.mp3")
+        File.WriteAllBytes(song, RandomNumberGenerator.GetBytes(50_000))
         page_.ShowMode(0)
+        Wait(page_.ChooseCover(song))
+        page_.FillForTest(pw, 0)
+        page_.AutoScrollPosition = Point.Empty
+        Picture(f, tag & "g-hide-song")
+        Check(tag & "asks for ffmpeg", Not page_.FitsForTest)
     End Sub
 
     ''' <summary>The addresses of all open Explorer windows.</summary>
@@ -302,6 +289,116 @@ Public Module SelfTest
         Next
         Return String.Join(" | ", found)
     End Function
+
+    Private Function Tool(ParamArray a As String()) As Boolean
+        Dim i As New ProcessStartInfo(Media.Ffmpeg) With {.CreateNoWindow = True}
+        For Each x In {"-v", "error", "-nostdin", "-y"}.Concat(a)
+            i.ArgumentList.Add(x)
+        Next
+        Using p = Process.Start(i)
+            p.WaitForExit()
+            Return p.ExitCode = 0
+        End Using
+    End Function
+
+    ''' <summary>The real ffmpeg, downloaded by the app, and the real page: a song and a film.</summary>
+    Private Sub MediaTest(work As String)
+        Dim got = FfmpegSupport.InstallAsync(Nothing, Threading.CancellationToken.None)
+        Wait(got)
+        Check("ffmpeg is in the tools folder", FfmpegSupport.IsReady() AndAlso File.Exists(Path.Combine(DriveSupport.ToolsFolder(), "ffmpeg.exe")))
+        Lang.Init("en")
+        Theme.Init(1)
+        AskDialog.AutoAnswer = Function(q) True
+        Dim song = Path.Combine(work, "τραγούδι.mp3"), film = Path.Combine(work, "film.mp4"), secret = Path.Combine(work, "secret.pdf"), pw = "Σωστό Άλογο 42"
+        File.WriteAllBytes(secret, RandomNumberGenerator.GetBytes(40_000))
+        Check("samples made", Tool("-f", "lavfi", "-i", "sine=f=440:r=44100:d=20", "-ac", "2", song) AndAlso
+              Tool("-f", "lavfi", "-i", "testsrc=s=640x360:r=25:d=20", "-f", "lavfi", "-i", "sine=f=300:r=48000:d=20", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-ac", "2", film))
+        Dim f As New MainForm()
+        f.Show()
+        f.Go(1)
+        Dim page_ = DirectCast(f.PageAt(1), HidePage)
+        For Each cover In {song, film}
+            page_.ShowMode(0)
+            Wait(page_.ChooseWhat(secret))
+            Wait(page_.ChooseCover(cover))
+            page_.FillForTest(pw, 0)
+            Check("fits in " & Path.GetFileName(cover), page_.FitsForTest)
+            page_.AutoScrollPosition = Point.Empty
+            Picture(f, "media-" & KindOf(cover).ToString() & "-ready")
+            Dim made = page_.OutputForTest
+            Wait(page_.HideNow())
+            Check("made " & Path.GetFileName(made), File.Exists(made))
+            Picture(f, "media-" & KindOf(cover).ToString() & "-done")
+            page_.ShowMode(1)
+            page_.ChooseFrom(made)
+            page_.FillForTest(pw, 0)
+            Dim target = page_.TargetForTest
+            Wait(page_.RevealNow())
+            Check("revealed from " & Path.GetFileName(made), File.Exists(Path.Combine(target, "secret.pdf")) AndAlso File.ReadAllBytes(Path.Combine(target, "secret.pdf")).AsSpan().SequenceEqual(File.ReadAllBytes(secret)))
+        Next
+        Check("no leftovers of sound", Directory.GetFiles(work, "*.part").Length = 0)
+        f.Close()
+        f.Dispose()
+    End Sub
+
+    ''' <summary>The other half of CrashTest: opens a drive, writes, and waits to be killed.</summary>
+    Public Function Hold(folder As String, letter As String, flag As String) As Integer
+        AppSettings.DataFolder = Path.Combine(Path.GetDirectoryName(flag), "hold")
+        Using m As New MountedVault(VaultStore.Open(folder, "δοκιμή δίσκου 1"), letter)
+            File.WriteAllBytes(letter & ":\closed.bin", Enumerable.Repeat(CByte(77), 9_000_001).ToArray())
+            For i = 0 To 99
+                File.WriteAllText(letter & ":\small" & i & ".txt", "file " & i)
+            Next
+            Threading.Thread.Sleep(8000)
+            Dim half As New FileStream(letter & ":\half.bin", FileMode.Create)
+            half.Write(New Byte(3_000_000) {})
+            half.Flush()
+            File.WriteAllText(flag, "ready")
+            Threading.Thread.Sleep(120000)
+            half.Dispose()
+        End Using
+        Return 0
+    End Function
+
+    Private Const QueryEndSession As Integer = &H11
+    <Runtime.InteropServices.DllImport("user32.dll")>
+    Private Function SendMessage(hWnd As IntPtr, message As Integer, w As IntPtr, l As IntPtr) As IntPtr
+    End Function
+
+    ''' <summary>What happens to files in an open vault when the app is killed, and when Windows shuts down.</summary>
+    Private Sub CrashTest(work As String)
+        Dim v = Path.Combine(work, "crash"), pw = "δοκιμή δίσκου 1", flag = Path.Combine(work, "flag.txt"), letter = MountedVault.FreeLetters()(0)
+        VaultStore.Create(v, pw)
+        Using p = Process.Start(New ProcessStartInfo(Environment.ProcessPath, {"--selftest-hold", v, letter, flag}))
+            Dim w = Stopwatch.StartNew()
+            While Not File.Exists(flag) AndAlso w.Elapsed.TotalSeconds < 90 AndAlso Not p.HasExited
+                Threading.Thread.Sleep(200)
+            End While
+            Check("other copy is writing", File.Exists(flag))
+            p.Kill()
+            p.WaitForExit()
+        End Using
+        Threading.Thread.Sleep(1500)
+        Check("killed: the drive is gone, so the files are locked", Not Directory.Exists(letter & ":\"))
+        Using s = VaultStore.Open(v, pw)
+            Dim n = s.Find("\closed.bin"), b(9_000_000) As Byte
+            Check("killed: the vault opens undamaged", Not s.Damaged)
+            Check("killed: finished files are complete", n IsNot Nothing AndAlso s.Read(n, 0, b, 0, b.Length) = 9_000_001 AndAlso b.All(Function(x) x = 77) AndAlso
+                  Enumerable.Range(0, 100).All(Function(i) If(s.Find("\small" & i & ".txt")?.Size, 0L) > 0))
+            _lines.Add($"      the file that was still being written has {s.Find("\half.bin")?.Size} of 3000001 bytes")
+        End Using
+
+        Dim f As New MainForm()
+        f.Show()
+        Session.Add(v, New MountedVault(VaultStore.Open(v, pw), letter))
+        File.WriteAllText(letter & ":\last.txt", "just before shutdown")
+        SendMessage(f.Handle, QueryEndSession, IntPtr.Zero, IntPtr.Zero)
+        Check("Windows shuts down: the vault locks itself", Session.Count = 0 AndAlso Not Directory.Exists(letter & ":\"))
+        f.Dispose()
+        Using s = VaultStore.Open(v, pw)
+            Check("Windows shuts down: the last file is there", If(s.Find("\last.txt")?.Size, 0L) = 20)
+        End Using
+    End Sub
 
     ''' <summary>A real drive letter, used through Windows like any program would.</summary>
     Private Sub DriveTest(work As String)

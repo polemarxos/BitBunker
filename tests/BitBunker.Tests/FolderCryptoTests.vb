@@ -103,15 +103,6 @@ Public Class FolderCryptoTests
         End Using
     End Sub
 
-    <Fact> Public Sub ScanNoticesChanges()
-        Using t As New TempDir()
-            Dim s = t.Sample(), a = Scan(s)
-            Assert.True(a.SameAs(Scan(s)))
-            File.AppendAllText(t.P("src", "empty"), "x")
-            Assert.False(a.SameAs(Scan(s)))
-        End Using
-    End Sub
-
     <Fact> Public Sub StrengthGrows()
         Assert.Equal(0, Passwords.Strength("abc"))
         Assert.Equal(1, Passwords.Strength("aaaaaaaaaaaaaaaa"))

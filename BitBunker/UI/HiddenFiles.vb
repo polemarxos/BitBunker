@@ -7,7 +7,7 @@ Imports System.Security.Cryptography
 Imports System.Threading
 
 Public Enum HideMethod
-    InPixels
+    Inside
     BehindFile
 End Enum
 
@@ -15,10 +15,6 @@ End Enum
 Public Class PixelData
     Public Width, Height As Integer
     Public Samples As Byte()
-
-    Public Shared Function IsPicture(file_ As String) As Boolean
-        Return {".png", ".jpg", ".jpeg", ".bmp"}.Contains(Path.GetExtension(file_).ToLowerInvariant())
-    End Function
 
     ''' <summary>Only the size, without unpacking the whole picture.</summary>
     Public Shared Function SizeOf(file_ As String) As Size
@@ -81,12 +77,13 @@ Public Module HiddenFiles
                          locking As IProgress(Of Long), checking As IProgress(Of Long), hiding As IProgress(Of Long), token As CancellationToken) As VaultReport
         If File.Exists(output) OrElse Directory.Exists(output) Then Throw New IOException(Tr("There is already a file with this name: {0}", output))
         Dim stem = output & "." & Guid.NewGuid().ToString("N").Substring(0, 8)
-        Dim vault = stem & ".a.part", made = stem & ".b.part", back = stem & ".c.part"
+        Dim vault = stem & ".a.part", made = stem & ".b.part", back = stem & ".c.part", work = stem & ".d.part"
         Try
             Dim report = EncryptFolder(source, vault, password, locking, checking, token, contents)
-            If method = HideMethod.InPixels Then
+            Dim kind = KindOf(cover)
+            If method = HideMethod.Inside AndAlso kind = CoverKind.Picture Then
                 Dim pixels = PixelData.Load(cover)
-                If New FileInfo(vault).Length > Capacity(pixels.Width, pixels.Height) Then Throw New InvalidDataException(Tr("The files do not fit in this picture."))
+                If New FileInfo(vault).Length > Capacity(pixels.Width, pixels.Height) Then Throw New InvalidDataException(Tr("The files do not fit inside this file."))
                 HideInSamples(pixels.Samples, File.ReadAllBytes(vault), password, token)
                 Using fs As New FileStream(made, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16)
                     WritePng(fs, pixels.Width, pixels.Height, pixels.Samples)
@@ -95,6 +92,10 @@ Public Module HiddenFiles
                 pixels = Nothing
                 token.ThrowIfCancellationRequested()
                 File.WriteAllBytes(back, RevealFromSamples(PixelData.Load(made).Samples, password, token))
+            ElseIf method = HideMethod.Inside Then
+                If New FileInfo(vault).Length > 1_900_000_000L Then Throw New InvalidDataException(Tr("The files do not fit inside this file."))
+                HideInSound(cover, File.ReadAllBytes(vault), made, password, work, token)
+                File.WriteAllBytes(back, RevealFromSound(made, password, work, token))
             Else
                 HideBehind(cover, vault, made, password, hiding, token)
                 If Not TryRevealBehind(made, back, password, Nothing, token) Then Throw New InvalidDataException(Tr("The check after hiding failed, so nothing was kept."))
@@ -103,7 +104,7 @@ Public Module HiddenFiles
             File.Move(made, output)
             Return report
         Finally
-            For Each f In {vault, made, back}
+            For Each f In {vault, made, back, work}
                 If File.Exists(f) Then File.Delete(f)
             Next
         End Try
@@ -117,11 +118,16 @@ Public Module HiddenFiles
 
     Public Function Reveal(source As String, targetFolder As String, password As String, progress As IProgress(Of Long), token As CancellationToken) As VaultReport
         If Directory.Exists(targetFolder) OrElse File.Exists(targetFolder) Then Throw New IOException(Tr("There is already a folder with this name: {0}", targetFolder))
-        Dim vault = targetFolder & "." & Guid.NewGuid().ToString("N").Substring(0, 8) & ".a.part"
+        ' a locked folder from the first test versions
+        If LooksLikeVault(source) Then Return DecryptFolder(source, targetFolder, password, progress, token)
+        Dim stem = targetFolder & "." & Guid.NewGuid().ToString("N").Substring(0, 8), vault = stem & ".a.part"
         Try
             If Not TryRevealBehind(source, vault, password, progress, token) Then
-                If Not PixelData.IsPicture(source) Then Throw New NothingHiddenException()
-                File.WriteAllBytes(vault, RevealFromSamples(PixelData.Load(source).Samples, password, token))
+                Select Case KindOf(source)
+                    Case CoverKind.Picture : File.WriteAllBytes(vault, RevealFromSamples(PixelData.Load(source).Samples, password, token))
+                    Case CoverKind.Sound, CoverKind.Video : File.WriteAllBytes(vault, RevealFromSound(source, password, stem & ".d.part", token))
+                    Case Else : Throw New NothingHiddenException()
+                End Select
             End If
             Return DecryptFolder(vault, targetFolder, password, Nothing, token)
         Finally

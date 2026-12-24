@@ -12,14 +12,8 @@ Public Module Shell
         End Using
     End Function
 
-    Public Function PickVaultFile(owner As IWin32Window) As String
-        Using d As New OpenFileDialog With {.Title = Tr("Choose a .vault file"), .Filter = Tr("Locked folders (*.vault)") & "|*.vault|" & Tr("All files") & "|*.*"}
-            Return If(d.ShowDialog(owner) = DialogResult.OK, d.FileName, "")
-        End Using
-    End Function
-
     Public Function PickFile(owner As IWin32Window, title As String, covers As Boolean) As String
-        Using d As New OpenFileDialog With {.Title = title, .Filter = If(covers, Tr("Photos and videos") & "|*.jpg;*.jpeg;*.png;*.bmp;*.mp4;*.mkv;*.mov;*.avi;*.mp3|", "") & Tr("All files") & "|*.*"}
+        Using d As New OpenFileDialog With {.Title = title, .Filter = If(covers, Tr("Photos, sound and video") & "|*.jpg;*.jpeg;*.png;*.bmp;*.mp3;*.wav;*.flac;*.m4a;*.aac;*.ogg;*.opus;*.wma;*.mp4;*.mkv;*.mov;*.avi;*.webm;*.m4v;*.wmv;*.mpg;*.mpeg;*.ts|", "") & Tr("All files") & "|*.*"}
             Return If(d.ShowDialog(owner) = DialogResult.OK, d.FileName, "")
         End Using
     End Function
@@ -31,17 +25,6 @@ Public Module Shell
                 d.InitialDirectory = Path.GetDirectoryName(current)
                 d.FileName = Path.GetFileName(current)
             End If
-            Return If(d.ShowDialog(owner) = DialogResult.OK, d.FileName, "")
-        End Using
-    End Function
-
-    Public Function PickSave(owner As IWin32Window, current As String) As String
-        Using d As New SaveFileDialog With {.Title = Tr("Save the locked folder as"), .Filter = Tr("Locked folders (*.vault)") & "|*.vault", .DefaultExt = "vault", .OverwritePrompt = False}
-            Try
-                d.InitialDirectory = Path.GetDirectoryName(current)
-                d.FileName = Path.GetFileName(current)
-            Catch ex As ArgumentException
-            End Try
             Return If(d.ShowDialog(owner) = DialogResult.OK, d.FileName, "")
         End Using
     End Function
@@ -83,20 +66,5 @@ Public Module Shell
             i += 1
         End While
         Return stem & " (" & i & ")" & ext
-    End Function
-
-    ''' <summary>Folders that must never be deleted after locking: drives, Windows, programs, the user's own folder, this app.</summary>
-    Public Function IsProtected(folder As String) As Boolean
-        Dim full = Path.GetFullPath(folder)
-        If Path.GetPathRoot(full).TrimEnd("\"c).Equals(full.TrimEnd("\"c), StringComparison.OrdinalIgnoreCase) Then Return True
-        For Each special In {Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.CommonApplicationData}
-            Dim p = Environment.GetFolderPath(special)
-            If p <> "" AndAlso (IsInside(p, full) OrElse IsInside(full, p)) Then Return True
-        Next
-        For Each p In {Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                       Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppContext.BaseDirectory}
-            If p <> "" AndAlso IsInside(p, full) Then Return True
-        Next
-        Return False
     End Function
 End Module

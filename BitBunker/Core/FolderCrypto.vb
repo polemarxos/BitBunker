@@ -44,17 +44,6 @@ Public Module FolderCrypto
         Public ReadOnly Property Entries As New List(Of ScanEntry)
         Public ReadOnly Property Skipped As New List(Of String)
         Public Property Bytes As Long
-
-        ''' <summary>True when both scans saw exactly the same files, sizes and times.</summary>
-        Public Function SameAs(other As FolderScan) As Boolean
-            If Entries.Count <> other.Entries.Count OrElse Skipped.Count <> other.Skipped.Count Then Return False
-            For i = 0 To Entries.Count - 1
-                Dim a = Entries(i), b = other.Entries(i)
-                If a.Relative <> b.Relative OrElse a.IsFolder <> b.IsFolder Then Return False
-                If Not a.IsFolder AndAlso (a.Size <> b.Size OrElse a.Modified <> b.Modified) Then Return False
-            Next
-            Return True
-        End Function
     End Class
 
     ''' <summary>Everything inside a folder, parents before children. Links are not followed.</summary>

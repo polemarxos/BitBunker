@@ -24,6 +24,8 @@ Public Module Program
         ' hidden: checks the app by itself (used before every release)
         If args.Length >= 2 AndAlso args(0) = "--selftest" Then Return SelfTest.Run(args(1), args.Skip(2).ToArray())
 
+        If args.Length = 4 AndAlso args(0) = "--selftest-hold" Then Return SelfTest.Hold(args(1), args(2), args(3))
+
         Dim first As Boolean
         Using single_ As New Mutex(True, "BitBunker_SingleInstance", first)
             If Not first Then

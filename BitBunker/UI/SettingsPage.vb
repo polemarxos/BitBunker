@@ -64,6 +64,7 @@ Public Class SettingsPage
         Content.AddAll(New Card(New TextLine("BitBunker " & GetType(SettingsPage).Assembly.GetName().Version.ToString(3), Theme.Section),
                                 New TextLine(Tr("Encryption: AES-256-GCM. The key comes from your password with PBKDF2-SHA256, {0} rounds.", Fmt.Number(Passwords.Iterations)), Nothing, True),
                                 New TextLine(Tr("Drives use {0}.", "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos"), Theme.Small, True),
+                                New TextLine(Tr("Sound and video use {0}.", "ffmpeg (ffmpeg.org, GPL)"), Theme.Small, True),
                                 Stack.Spaced(New Row(Nothing, log_, tools_, site), 4)))
         Arrange()
     End Sub
