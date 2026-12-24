@@ -10,6 +10,9 @@ Folder encryption for Windows, in Greek and English. VB.NET (.NET 10), light and
 
 **If you forget the password, nobody can open the files again.** Passwords are never saved.
 
+![Lock a folder](docs/screenshots/en-light-2-lock-filled.png)
+![Hidden drives](docs/screenshots/en-light-7-drives.png)
+
 ## The driver
 
 Only the drive letter needs one: the free, open-source [WinFsp](https://github.com/winfsp/winfsp). BitBunker downloads its installer once into the `tools` folder next to the app, checks its SHA-256 and lets Windows install it. Everything else works without it.
