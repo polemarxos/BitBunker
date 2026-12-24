@@ -23,6 +23,8 @@ Public Class AppSettings
     ''' <summary>Locks everything from anywhere, e.g. "Ctrl+Alt+L"; "" = off.</summary>
     Public Property LockKey As String = "Ctrl+Alt+L"
     Public Property Vaults As New List(Of KnownVault)
+    ''' <summary>The .sec Viewer's list.</summary>
+    Public Property SecFolders As New List(Of KnownVault)
 
     Private Shared _current As AppSettings
     ''' <summary>The tests and the screenshots use their own folder.</summary>
@@ -45,9 +47,18 @@ Public Class AppSettings
         End Try
         If result Is Nothing Then result = New AppSettings()
         If result.Vaults Is Nothing Then result.Vaults = New List(Of KnownVault)
-        result.Vaults.RemoveAll(Function(v) v Is Nothing OrElse String.IsNullOrWhiteSpace(v.Folder))
-        For Each v In result.Vaults
-            If v.Letter Is Nothing Then v.Letter = ""
+        If result.SecFolders Is Nothing Then result.SecFolders = New List(Of KnownVault)
+        For Each list In {result.Vaults, result.SecFolders}
+            list.RemoveAll(Function(v) v Is Nothing OrElse String.IsNullOrWhiteSpace(v.Folder))
+            For Each v In list
+                If v.Letter Is Nothing Then v.Letter = ""
+            Next
+        Next
+        ' .sec folders added to the vaults by a test build belong to the viewer
+        Dim moved = result.Vaults.Where(Function(v) Not VaultStore.IsVault(v.Folder) AndAlso SecFolder.IsSecFolder(v.Folder)).ToList()
+        For Each v In moved
+            result.Vaults.Remove(v)
+            If Not result.SecFolders.Any(Function(x) x.Folder.Equals(v.Folder, StringComparison.OrdinalIgnoreCase)) Then result.SecFolders.Add(v)
         Next
         Return result
     End Function
@@ -63,12 +74,13 @@ Public Class AppSettings
         End Try
     End Sub
 
-    Public Function Remember(folder As String) As KnownVault
+    Public Function Remember(folder As String, Optional sec As Boolean = False) As KnownVault
         Dim full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))
-        Dim known = Vaults.FirstOrDefault(Function(v) v.Folder.Equals(full, StringComparison.OrdinalIgnoreCase))
+        Dim list = If(sec, SecFolders, Vaults)
+        Dim known = list.FirstOrDefault(Function(v) v.Folder.Equals(full, StringComparison.OrdinalIgnoreCase))
         If known Is Nothing Then
             known = New KnownVault With {.Folder = full}
-            Vaults.Add(known)
+            list.Add(known)
             Save()
         End If
         Return known

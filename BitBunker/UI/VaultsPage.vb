@@ -20,17 +20,27 @@ Public Class VaultsPage
     Private _installing As Boolean
     ''' <summary>For the screenshots: pretend the driver is there or not.</summary>
     Friend Shared Property ReadyOverride As Boolean?
+    ''' <summary>True = the .sec Viewer: phone folders, read-only.</summary>
+    Private ReadOnly _sec As Boolean
 
-    Public Sub New()
-        MyBase.New(Tr("Hidden drives"), Tr("Encrypted vaults that open as a drive, like V:, or right here in the app."))
-        Dim make_ As New FlatButton(Tr("New vault"), Look.Primary, "plus"), add_ As New FlatButton(Tr("Add an existing one"), Look.Normal, "folder")
+    Public Sub New(Optional secViewer As Boolean = False)
+        MyBase.New(If(secViewer, Tr(".sec Viewer"), Tr("Hidden drives")),
+                   If(secViewer, Tr("Encrypted .sec folders from a phone. They open read-only, as a drive or here in the app, and can be copied into a vault."),
+                      Tr("Encrypted vaults that open as a drive, like V:, or right here in the app.")))
+        _sec = secViewer
+        Dim add_ As New FlatButton(If(secViewer, Tr("Add a .sec folder"), Tr("Add an existing one")), If(secViewer, Look.Primary, Look.Normal), "folder")
         _driver.AddAll(New TextLine(Tr("For a drive letter Windows needs a free driver"), Theme.Bold), _driverText, New Row(Nothing, _install))
         _notice.AddAll(_noticeText)
-        Content.AddAll(New Row(Nothing, make_, add_), _notice, _driver, _list)
+        If secViewer Then
+            Content.AddAll(New Row(Nothing, add_), _notice, _driver, _list)
+        Else
+            Dim make_ As New FlatButton(Tr("New vault"), Look.Primary, "plus")
+            AddHandler make_.Click, Sub() MakeVault()
+            Content.AddAll(New Row(Nothing, make_, add_), _notice, _driver, _list)
+        End If
         Content.Show_(_notice, False)
-        AddHandler make_.Click, Sub() MakeVault()
         AddHandler add_.Click, Sub()
-                                   Dim p = Shell.PickFolder(FindForm(), Tr("Choose the vault's folder"))
+                                   Dim p = Shell.PickFolder(FindForm(), If(_sec, Tr("Choose the .sec folder"), Tr("Choose the vault's folder")))
                                    If p <> "" Then AddExisting(p)
                                End Sub
         AddHandler _install.Click, Sub() InstallDriver()
@@ -92,10 +102,13 @@ Public Class VaultsPage
         For Each c In old
             c.Dispose()
         Next
-        For Each known In AppSettings.Current.Vaults
+        For Each known In Known_()
             _list.AddAll(MakeCard(known))
         Next
-        If AppSettings.Current.Vaults.Count = 0 Then
+        If _sec AndAlso Known_().Count = 0 Then
+            _list.AddAll(New Card(New TextLine(Tr("No .sec folders yet"), Theme.Section),
+                                  New TextLine(Tr("Copy the encrypted folder from the phone to the PC, as it is, and add it here. Nothing in it is changed."), Nothing, True)))
+        ElseIf Known_().Count = 0 Then
             _list.AddAll(New Card(New TextLine(Tr("No vaults yet"), Theme.Section),
                                   New TextLine(Tr("A vault is a folder with encrypted files. When you open it with the password, you see your files as usual; when you lock it, only unreadable data is left."), Nothing, True)))
         End If
@@ -104,8 +117,16 @@ Public Class VaultsPage
         AutoScrollPosition = New Point(-place.X, -place.Y)
     End Sub
 
+    Private Function Known_() As List(Of KnownVault)
+        Return If(_sec, AppSettings.Current.SecFolders, AppSettings.Current.Vaults)
+    End Function
+
+    Private Function Exists(folder As String) As Boolean
+        Return If(_sec, SecFolder.IsSecFolder(folder), VaultStore.IsVault(folder))
+    End Function
+
     Private Function MakeCard(known As KnownVault) As Card
-        Dim m = Session.Find(known.Folder), sec = SecFolder.IsSecFolder(known.Folder), exists = sec OrElse VaultStore.IsVault(known.Folder)
+        Dim m = Session.Find(known.Folder), sec = _sec, exists = Me.Exists(known.Folder)
         Dim head As New TextLine(TitleOf(known.Folder), Theme.Section) With {.OneLine = True}
         Dim state As New TextLine("", Theme.Bold)
         Dim buttons As New Row(Nothing)
@@ -126,7 +147,7 @@ Public Class VaultsPage
             End If
             buttons.Controls.Add(lock_)
         ElseIf exists Then
-            state.Say(Tr("Locked") & If(sec, " · " & Tr(".sec folder, opens read-only"), ""), Theme.Muted)
+            state.Say(If(sec, Tr("Closed · opens read-only"), Tr("Locked")), Theme.Muted)
             Dim open_ As New FlatButton(Tr("Open"), Look.Primary, "unlock")
             AddHandler open_.Click, Sub() OpenVault(known, _ready, False)
             If _ready Then
@@ -151,7 +172,7 @@ Public Class VaultsPage
     End Function
 
     Private Sub ShowMenu(at As Control, known As KnownVault)
-        Dim menu = Menus.Make(), m = Session.Find(known.Folder), sec = SecFolder.IsSecFolder(known.Folder), exists = sec OrElse VaultStore.IsVault(known.Folder)
+        Dim menu = Menus.Make(), m = Session.Find(known.Folder), sec = _sec, exists = Me.Exists(known.Folder)
         If m Is Nothing AndAlso exists Then
             If _ready Then Menus.Add(menu, Tr("Open only in the app"), Sub() OpenVault(known, False, False))
             If Not sec Then
@@ -163,7 +184,7 @@ Public Class VaultsPage
         If exists Then Menus.Add(menu, Tr("Show the encrypted folder"), Sub() Shell.Reveal(known.Folder))
         If m Is Nothing Then
             Menus.Add(menu, Tr("Remove from this list"), Sub()
-                                                             AppSettings.Current.Vaults.Remove(known)
+                                                             Known_().Remove(known)
                                                              AppSettings.Current.Save()
                                                              Notice(Tr("Removed from the list only. The encrypted folder is still at {0}", known.Folder))
                                                              Rebuild()
@@ -189,12 +210,18 @@ Public Class VaultsPage
     End Sub
 
     Friend Sub AddExisting(folder As String)
-        If Not VaultStore.IsVault(folder) AndAlso Not SecFolder.IsSecFolder(folder) Then
-            If Directory.Exists(folder) Then Log.Write("Not a vault or .sec folder: " & SecFolder.Describe(folder))
-            Notice(Tr("There is no BitBunker vault and no encrypted .sec folder here: {0}", folder), Theme.Danger)
+        If _sec AndAlso VaultStore.IsVault(folder) Then
+            Notice(Tr("This is a BitBunker vault. Add it in Hidden drives."), Theme.Danger)
+            Return
+        ElseIf Not _sec AndAlso Not VaultStore.IsVault(folder) Then
+            Notice(If(SecFolder.IsSecFolder(folder), Tr("This is an encrypted .sec folder. Add it in the .sec Viewer."), Tr("There is no BitBunker vault in this folder: {0}", folder)), Theme.Danger)
+            Return
+        ElseIf _sec AndAlso Not SecFolder.IsSecFolder(folder) Then
+            If Directory.Exists(folder) Then Log.Write("Not a .sec folder: " & SecFolder.Describe(folder))
+            Notice(Tr("This is not an encrypted .sec folder: {0}", folder), Theme.Danger)
             Return
         End If
-        AppSettings.Current.Remember(folder)
+        AppSettings.Current.Remember(folder, _sec)
         Notice("")
         Rebuild()
     End Sub
@@ -254,7 +281,7 @@ Public Class VaultsPage
         Dim opened As MountedVault = Nothing, driveProblem = ""
         Using d As New PasswordDialog(Tr("Open {0}", TitleOf(known.Folder)), known.Folder, Tr("Open"),
             Sub(pw)
-                Dim store As FileStore = If(SecFolder.IsSecFolder(known.Folder), CType(New SecFolder(known.Folder, pw), FileStore), VaultStore.Open(known.Folder, pw, readOnly_))
+                Dim store As FileStore = If(_sec, CType(New SecFolder(known.Folder, pw), FileStore), VaultStore.Open(known.Folder, pw, readOnly_))
                 Try
                     If asDrive Then
                         Dim free = MountedVault.FreeLetters()
@@ -275,7 +302,7 @@ Public Class VaultsPage
                 End Try
             End Sub)
             If d.ShowDialog(FindForm()) <> DialogResult.OK Then
-                If SecFolder.IsSecFolder(known.Folder) Then Log.Write(".sec folder not opened: " & SecFolder.Describe(known.Folder))
+                If _sec Then Log.Write(".sec folder not opened: " & SecFolder.Describe(known.Folder))
                 Return
             End If
         End Using

@@ -163,19 +163,19 @@ Public Module SelfTest
             Check(tag & "files are there after locking", again.Totals().Files = 5, again.Totals().ToString())
         End Using
 
-        SecTest(f, vaults_, root, v, pw, tag)
-        HideTest(f, DirectCast(f.PageAt(1), HidePage), root, src, pw, tag)
+        SecTest(f, DirectCast(f.PageAt(1), VaultsPage), root, v, pw, tag)
+        HideTest(f, DirectCast(f.PageAt(2), HidePage), root, src, pw, tag)
 
-        f.Go(2)
+        f.Go(3)
         Picture(f, tag & "9-settings")
-        With DirectCast(f.PageAt(2), SettingsPage)
+        With DirectCast(f.PageAt(3), SettingsPage)
             .AutoScrollPosition = New Point(0, 5000)
             Picture(f, tag & "9-settings-end")
             .AutoScrollPosition = Point.Empty
         End With
         ' small window: everything must still be reachable by scrolling
         f.Size = f.MinimumSize
-        For i = 0 To 2
+        For i = 0 To 3
             f.Go(i)
             Picture(f, tag & "small-" & i)
         Next
@@ -231,15 +231,17 @@ Public Module SelfTest
                 System.Text.Encoding.UTF8.GetBytes("Καλημέρα, αυτό είναι ένα μικρό κείμενο.")}
     End Function
 
-    Private Sub SecTest(f As MainForm, vaults_ As VaultsPage, root As String, v As String, pw As String, tag As String)
+    Private Sub SecTest(f As MainForm, secPage As VaultsPage, root As String, v As String, pw As String, tag As String)
         Dim sec = Path.Combine(root, If(AppSettings.Current.Language = "el", "Διακοπές.sec", "Holidays.sec")), files = SecSamples()
         MakeSec(sec, "12345678", files)
-        vaults_.AddExisting(sec)
+        f.Go(1)
+        Picture(f, tag & "7-sec-empty")
+        secPage.AddExisting(sec)
         Session.Add(sec, New MountedVault(New SecFolder(sec, "12345678"), ""))
         Session.Add(v, New MountedVault(VaultStore.Open(v, pw), ""))
-        vaults_.AutoScrollPosition = New Point(0, 5000)
+        f.Go(1)
         Picture(f, tag & "7-sec")
-        vaults_.AutoScrollPosition = Point.Empty
+        f.Go(0)
         Session.CopyAll(f, sec, v)
         Dim b = Application.OpenForms.OfType(Of BrowseForm)().First(), w = Stopwatch.StartNew()
         Check(tag & "copy from .sec is running, so it is not locked under it", Session.IsBusy(sec) AndAlso Session.IsBusy(v) AndAlso Not Session.LockVault(f, sec, ask:=False))
@@ -260,7 +262,7 @@ Public Module SelfTest
             Dim second_ = again.Find("\" & VaultsPage.TitleOf(sec) & " (2)")
             Check(tag & "no half files after that", Not again.Damaged AndAlso (second_ Is Nothing OrElse again.List(second_).All(Function(x) again.Read(x, x.Size - 1, New Byte(0) {}, 0, 1) = 1)))
         End Using
-        AppSettings.Current.Vaults.RemoveAll(Function(k) k.Folder = sec)
+        AppSettings.Current.SecFolders.RemoveAll(Function(k) k.Folder = sec)
     End Sub
 
     Private Sub HideTest(f As MainForm, page_ As HidePage, root As String, src As String, pw As String, tag As String)
@@ -279,7 +281,7 @@ Public Module SelfTest
             b.Save(jpg, Imaging.ImageFormat.Jpeg)
         End Using
         Dim small_ = Path.Combine(src, "Συμβόλαιο.pdf")
-        f.Go(1)
+        f.Go(2)
         Picture(f, tag & "a-hide-empty")
         Wait(page_.HideNow())
         Wait(page_.ChooseWhat(src))
@@ -379,8 +381,8 @@ Public Module SelfTest
               Tool("-f", "lavfi", "-i", "testsrc=s=640x360:r=25:d=20", "-f", "lavfi", "-i", "sine=f=300:r=48000:d=20", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-ac", "2", film))
         Dim f As New MainForm()
         f.Show()
-        f.Go(1)
-        Dim page_ = DirectCast(f.PageAt(1), HidePage)
+        f.Go(2)
+        Dim page_ = DirectCast(f.PageAt(2), HidePage)
         For Each cover In {song, film}
             page_.ShowMode(0)
             Wait(page_.ChooseWhat(secret))

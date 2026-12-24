@@ -6,7 +6,7 @@ Folder encryption for Windows, in Greek and English. VB.NET (.NET 10), light and
 
 - **Hidden drives**: encrypted vaults that open as a drive letter (such as `V:`) or right inside the app. They can lock by themselves after some time, on sleep or with Win+L, and all at once with a key combination (`Ctrl+Alt+L`).
 - **Second password** for a vault: opens other, harmless files, for when someone makes you open it.
-- **Encrypted `.sec` folders** from a phone: opened read-only as a drive or in the app, or copied straight into a vault without an unencrypted copy on the disk.
+- **.sec Viewer**: encrypted `.sec` folders from a phone, opened read-only as a drive or in the app, or copied straight into a vault without an unencrypted copy on the disk.
 - **Hide in a file** (steganography): puts encrypted files into an ordinary photo, song or video that still opens normally, and takes them out again.
 
 | | Inside it | At the end of the file |

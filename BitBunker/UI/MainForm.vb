@@ -59,9 +59,10 @@ Public Class MainForm
         Dim name_ As New SideLabel("BitBunker", New Font("Segoe UI Semibold", 14.0F * Theme.Extra), Color.White) With {.Location = New Point(Px(70), Px(20))}
         Dim sub_ As New SideLabel(Tr("Folder encryption"), Theme.Small, Theme.SideMuted) With {.Location = New Point(Px(70), Px(20) + name_.Height)}
         _side.Controls.AddRange({logo, name_, sub_})
-        Dim vaults_ As New VaultsPage(), hide_ As New HidePage(), settings_ As New SettingsPage()
+        Dim vaults_ As New VaultsPage(), sec_ As New VaultsPage(secViewer:=True), hide_ As New HidePage(), settings_ As New SettingsPage()
         AddHandler settings_.LookChanged, Sub() BeginInvoke(Sub() ChangeLook())
         AddNav(Tr("Hidden drives"), "drive", vaults_)
+        AddNav(Tr(".sec Viewer"), "eye", sec_)
         AddNav(Tr("Hide in a file"), "eyeoff", hide_)
         AddNav(Tr("Settings"), "gear", settings_)
         Dim w = Px(220)
@@ -91,12 +92,12 @@ Public Class MainForm
     Private Sub FillTrayMenu(menu As ContextMenuStrip)
         menu.Items.Clear()
         Menus.Add(menu, Tr("Open BitBunker"), Sub() Restore())
-        For Each known In AppSettings.Current.Vaults.Take(12)
-            Dim vault_ = known
+        For Each known In AppSettings.Current.Vaults.Concat(AppSettings.Current.SecFolders).Take(12)
+            Dim vault_ = known, page_ = If(AppSettings.Current.SecFolders.Contains(known), 1, 0)
             Dim item = Menus.Add(menu, Tr("Open {0}", VaultsPage.TitleOf(known.Folder)), Sub()
                                                                                              If Session.Find(vault_.Folder) Is Nothing Then Restore()
-                                                                                             Go(0)
-                                                                                             DirectCast(_pages(0), VaultsPage).OpenKnown(vault_)
+                                                                                             Go(page_)
+                                                                                             DirectCast(_pages(page_), VaultsPage).OpenKnown(vault_)
                                                                                          End Sub)
             item.Checked = Session.Find(known.Folder) IsNot Nothing
             item.Enabled = item.Checked OrElse VaultStore.IsVault(known.Folder) OrElse SecFolder.IsSecFolder(known.Folder)
@@ -203,9 +204,12 @@ Public Class MainForm
         If VaultStore.IsVault(file_) Then
             Go(0)
             DirectCast(_pages(0), VaultsPage).AddExisting(file_)
-        ElseIf File.Exists(file_) Then
+        ElseIf SecFolder.IsSecFolder(file_) Then
             Go(1)
-            Dim page_ = DirectCast(_pages(1), HidePage)
+            DirectCast(_pages(1), VaultsPage).AddExisting(file_)
+        ElseIf File.Exists(file_) Then
+            Go(2)
+            Dim page_ = DirectCast(_pages(2), HidePage)
             page_.ShowMode(1)
             page_.ChooseFrom(file_)
         End If

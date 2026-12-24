@@ -3,6 +3,15 @@ Imports System.Collections.Generic
 ' Greek texts, keyed by the English text in the code (Tr). Keep {0}, {1} as they are.
 Partial Public Module Lang
     Private ReadOnly Greek As New Dictionary(Of String, String)(StringComparer.Ordinal) From {
+        {".sec Viewer", ".sec Viewer"},
+        {"Encrypted .sec folders from a phone. They open read-only, as a drive or here in the app, and can be copied into a vault.", "Κρυπτογραφημένοι φάκελοι .sec από κινητό. Ανοίγουν μόνο για ανάγνωση, σαν δίσκος ή εδώ μέσα στην εφαρμογή, και μπορούν να αντιγραφούν σε κρύπτη."},
+        {"Add a .sec folder", "Προσθήκη φακέλου .sec"},
+        {"Choose the .sec folder", "Διαλέξτε τον φάκελο .sec"},
+        {"No .sec folders yet", "Δεν υπάρχουν ακόμα φάκελοι .sec"},
+        {"Copy the encrypted folder from the phone to the PC, as it is, and add it here. Nothing in it is changed.", "Αντιγράψτε τον κρυπτογραφημένο φάκελο από το κινητό στον υπολογιστή, όπως είναι, και προσθέστε τον εδώ. Τίποτα μέσα του δεν αλλάζει."},
+        {"Closed · opens read-only", "Κλειστός · ανοίγει μόνο για ανάγνωση"},
+        {"This is a BitBunker vault. Add it in Hidden drives.", "Αυτή είναι κρύπτη του BitBunker. Προσθέστε την στους Κρυφούς δίσκους."},
+        {"This is an encrypted .sec folder. Add it in the .sec Viewer.", "Αυτός είναι κρυπτογραφημένος φάκελος .sec. Προσθέστε τον στο .sec Viewer."},
         {"The second password must be different from the main one.", "Ο δεύτερος κωδικός πρέπει να είναι διαφορετικός από τον κύριο."},
         {"Choose another password.", "Διαλέξτε άλλον κωδικό."},
         {"Photo", "Φωτογραφία"},
@@ -27,9 +36,7 @@ Partial Public Module Lang
         {"The vaults stay locked until you type the password. With this on, closing the window leaves BitBunker next to the clock; to end it, right-click its icon and choose Exit.", "Οι κρύπτες μένουν κλειδωμένες μέχρι να γράψετε τον κωδικό. Όσο είναι ενεργό, το κλείσιμο του παραθύρου αφήνει το BitBunker δίπλα στο ρολόι· για να τερματιστεί, κάντε δεξί κλικ στο εικονίδιό του και διαλέξτε Έξοδος."},
         {"Opening .sec folders is based on what the open source tool {0} found out about them.", "Το άνοιγμα των φακέλων .sec βασίζεται σε όσα βρήκε για αυτούς το εργαλείο ανοιχτού κώδικα {0}."},
         {"Copy into a vault", "Αντιγραφή σε κρύπτη"},
-        {".sec folder, opens read-only", "φάκελος .sec, ανοίγει μόνο για ανάγνωση"},
         {"Second password...", "Δεύτερος κωδικός..."},
-        {"There is no BitBunker vault and no encrypted .sec folder here: {0}", "Εδώ δεν υπάρχει ούτε κρύπτη του BitBunker ούτε κρυπτογραφημένος φάκελος .sec: {0}"},
         {"Second password", "Δεύτερος κωδικός"},
         {"Main password", "Κύριος κωδικός"},
         {"It opens other files in the same vault. Put harmless ones there, and if someone makes you open the vault, give this password: nothing in BitBunker shows that there is more.", "Ανοίγει άλλα αρχεία μέσα στην ίδια κρύπτη. Βάλτε εκεί αθώα αρχεία και, αν κάποιος σας αναγκάσει να ανοίξετε την κρύπτη, δώστε αυτόν τον κωδικό: τίποτα στο BitBunker δεν δείχνει ότι υπάρχουν κι άλλα."},
