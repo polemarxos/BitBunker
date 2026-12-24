@@ -832,6 +832,11 @@ Public NotInheritable Class VaultStore
             If offset > n.Valid Then FillZeros(n, offset)
             WriteCore(n, offset, buffer, start, count)
             n.Modified = DateTime.UtcNow.ToFileTimeUtc()
+            If n.Handles_ = 0 Then
+                ' written without OpenNode: save it now and keep nothing open
+                SaveNode(n)
+                CloseData(n)
+            End If
         End SyncLock
     End Sub
 
