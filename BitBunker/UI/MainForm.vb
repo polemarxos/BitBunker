@@ -139,7 +139,7 @@ Public Class MainForm
         Build()
     End Sub
 
-    ''' <summary>A vault, a .vault file or a file that carries something, given on the command line ("Open with").</summary>
+    ''' <summary>A vault or a file that carries something, given on the command line ("Open with").</summary>
     Public Sub OpenArgument(file_ As String)
         If VaultStore.IsVault(file_) Then
             Go(0)

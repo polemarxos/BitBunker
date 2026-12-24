@@ -260,14 +260,6 @@ Public Module SelfTest
         Wait(page_.RevealNow())
         Check(tag & "revealed from behind the file", File.Exists(Path.Combine(out_ & " (2)", "Φωτογραφίες", "Καλοκαίρι.jpg")))
         Check(tag & "no leftovers", Directory.GetFiles(root, "*.part").Length = 0)
-        ' a locked folder from the first test versions still opens
-        Dim old = Path.Combine(root, "Παλιό.vault")
-        EncryptFolder(src, old, pw)
-        page_.ChooseFrom(old)
-        page_.FillForTest(pw, 0)
-        Wait(page_.RevealNow())
-        Check(tag & "an older .vault file opens", File.Exists(Path.Combine(root, "Παλιό", "Φωτογραφίες", "Καλοκαίρι.jpg")))
-
         ' a song without ffmpeg: the page offers to install it
         Dim song = Path.Combine(root, "song.mp3")
         File.WriteAllBytes(song, RandomNumberGenerator.GetBytes(50_000))

@@ -118,8 +118,6 @@ Public Module HiddenFiles
 
     Public Function Reveal(source As String, targetFolder As String, password As String, progress As IProgress(Of Long), token As CancellationToken) As VaultReport
         If Directory.Exists(targetFolder) OrElse File.Exists(targetFolder) Then Throw New IOException(Tr("There is already a folder with this name: {0}", targetFolder))
-        ' a locked folder from the first test versions
-        If LooksLikeVault(source) Then Return DecryptFolder(source, targetFolder, password, progress, token)
         Dim stem = targetFolder & "." & Guid.NewGuid().ToString("N").Substring(0, 8), vault = stem & ".a.part"
         Try
             If Not TryRevealBehind(source, vault, password, progress, token) Then

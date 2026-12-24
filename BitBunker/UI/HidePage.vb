@@ -26,7 +26,7 @@ Public Class HidePage
     Private ReadOnly _go As New FlatButton(Tr("Hide"), Look.Primary, "eyeoff")
     ' reveal
     Private ReadOnly _reveal As New Card()
-    Private ReadOnly _from As New DropArea(Tr("Drop the file here"), Tr("or click to choose one; older .vault files open here too"), "picture")
+    Private ReadOnly _from As New DropArea(Tr("Drop the file here"), Tr("or click to choose one"), "picture")
     Private ReadOnly _target As New Field(Tr("Put the files into"))
     Private ReadOnly _pickTarget As New FlatButton(Tr("Change..."))
     Private ReadOnly _pw As New Field(Tr("Password"), True)
@@ -285,7 +285,7 @@ Public Class HidePage
         _from.Chosen = Path.GetFullPath(file_)
         _from.Detail = Fmt.Bytes(New FileInfo(file_).Length)
         _from.Invalidate()
-        _target.Value = Shell.FreePath(Path.Combine(Path.GetDirectoryName(_from.Chosen), If(LooksLikeVault(file_), Path.GetFileNameWithoutExtension(file_), Tr("Revealed files"))))
+        _target.Value = Shell.FreePath(Path.Combine(Path.GetDirectoryName(_from.Chosen), Tr("Revealed files")))
         _pw.Box.Focus()
     End Sub
 

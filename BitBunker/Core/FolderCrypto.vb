@@ -193,17 +193,6 @@ Public Module FolderCrypto
         Return ReadVault(vaultFile, password, progress, token, Nothing)
     End Function
 
-    Public Function LooksLikeVault(file_ As String) As Boolean
-        Try
-            Using fs As New FileStream(file_, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
-                Dim head(4) As Byte
-                Return fs.ReadAtLeast(head, 5, throwOnEndOfStream:=False) = 5 AndAlso head.AsSpan(0, 4).SequenceEqual(Magic) AndAlso head(4) = 1
-            End Using
-        Catch
-            Return False
-        End Try
-    End Function
-
     ''' <summary>target Is Nothing = only check.</summary>
     Private Function ReadVault(vaultFile As String, password As String, progress As IProgress(Of Long),
                                token As CancellationToken, target As String) As VaultReport

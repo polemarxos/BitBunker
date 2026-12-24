@@ -36,7 +36,6 @@ Public Class FolderCryptoTests
             Assert.Equal(4, r.Files) : Assert.Equal(3, r.Folders)
             DecryptFolder(t.P("a.vault"), t.P("out"), Pw)
             Assert.Equal(TempDir.Snap(s), TempDir.Snap(t.P("out")))
-            Assert.True(LooksLikeVault(t.P("a.vault")))
         End Using
     End Sub
 

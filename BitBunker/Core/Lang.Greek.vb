@@ -99,7 +99,7 @@ Partial Public Module Lang
         {"Password again", "Ξανά ο κωδικός"},
         {"Hide", "Απόκρυψη"},
         {"Drop the file here", "Σύρετε το αρχείο εδώ"},
-        {"or click to choose one; older .vault files open here too", "ή κάντε κλικ για να διαλέξετε· εδώ ανοίγουν και παλιά αρχεία .vault"},
+        {"or click to choose one", "ή κάντε κλικ για να διαλέξετε"},
         {"Put the files into", "Τα αρχεία να μπουν στο"},
         {"Reveal", "Αποκάλυψη"},
         {"Hide in a file", "Απόκρυψη σε αρχείο"},
