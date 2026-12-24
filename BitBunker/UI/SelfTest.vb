@@ -335,21 +335,13 @@ Public Module SelfTest
         f.Dispose()
     End Sub
 
-    ''' <summary>The other half of CrashTest: opens a drive, writes, and waits to be killed.</summary>
+    ''' <summary>The other half of CrashTest: opens a drive and waits to be killed. It must not use the drive itself: Windows
+    ''' cannot end a program that is waiting for its own drive.</summary>
     Public Function Hold(folder As String, letter As String, flag As String) As Integer
         AppSettings.DataFolder = Path.Combine(Path.GetDirectoryName(flag), "hold")
         Using m As New MountedVault(VaultStore.Open(folder, "δοκιμή δίσκου 1"), letter)
-            File.WriteAllBytes(letter & ":\closed.bin", Enumerable.Repeat(CByte(77), 9_000_001).ToArray())
-            For i = 0 To 99
-                File.WriteAllText(letter & ":\small" & i & ".txt", "file " & i)
-            Next
-            Threading.Thread.Sleep(8000)
-            Dim half As New FileStream(letter & ":\half.bin", FileMode.Create)
-            half.Write(New Byte(3_000_000) {})
-            half.Flush()
             File.WriteAllText(flag, "ready")
             Threading.Thread.Sleep(120000)
-            half.Dispose()
         End Using
         Return 0
     End Function
@@ -368,9 +360,23 @@ Public Module SelfTest
             While Not File.Exists(flag) AndAlso w.Elapsed.TotalSeconds < 90 AndAlso Not p.HasExited
                 Threading.Thread.Sleep(200)
             End While
-            Check("other copy is writing", File.Exists(flag))
+            Check("other copy has the drive", File.Exists(flag))
+            Dim d = letter & ":\"
+            File.WriteAllBytes(d & "closed.bin", Enumerable.Repeat(CByte(77), 9_000_001).ToArray())
+            For i = 0 To 99
+                File.WriteAllText(d & "small" & i & ".txt", "file " & i)
+            Next
+            Threading.Thread.Sleep(8000)
+            Dim half As New FileStream(d & "half.bin", FileMode.Create)
+            half.Write(New Byte(3_000_000) {})
+            half.Flush()
             p.Kill()
-            p.WaitForExit()
+            Check("killed: the program really ends", p.WaitForExit(20000))
+            Try
+                half.Dispose()
+            Catch ex As IOException
+                ' the drive is gone under it, as for any program
+            End Try
         End Using
         Threading.Thread.Sleep(1500)
         Check("killed: the drive is gone, so the files are locked", Not Directory.Exists(letter & ":\"))
