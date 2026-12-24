@@ -255,6 +255,12 @@ Public Module Theme
                     g.DrawLine(p, 10, 10.5F, 10, 16.5F) : g.DrawLine(p, 14, 10.5F, 14, 16.5F)
                 Case "up"
                     g.DrawLine(p, 12, 5, 12, 19) : g.DrawLines(p, {New PointF(6, 11), New PointF(12, 5), New PointF(18, 11)})
+                Case "bell"
+                    g.DrawBezier(p, 5.5F, 17, 7.5F, 14, 6.5F, 6, 12, 5.5F)
+                    g.DrawBezier(p, 18.5F, 17, 16.5F, 14, 17.5F, 6, 12, 5.5F)
+                    g.DrawLine(p, 4.5F, 17, 19.5F, 17)
+                    g.DrawLine(p, 12, 3.2F, 12, 5.5F)
+                    g.DrawArc(p, 9.8F, 17.5F, 4.4F, 3.6F, 0, 180)
                 Case "down"
                     g.DrawLines(p, {New PointF(7, 10), New PointF(12, 15), New PointF(17, 10)})
             End Select

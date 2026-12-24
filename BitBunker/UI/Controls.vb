@@ -374,6 +374,49 @@ Public Class NavButton
     End Sub
 End Class
 
+''' <summary>Under the menu: a new version is ready. Click to see it in Settings and update.</summary>
+Public Class UpdateNotice
+    Inherits Control
+    Private _over As Boolean
+    Public Property Detail As String = ""
+    Public Sub New()
+        SetStyle(ControlStyles.UserPaint Or ControlStyles.AllPaintingInWmPaint Or ControlStyles.OptimizedDoubleBuffer Or ControlStyles.ResizeRedraw Or ControlStyles.Selectable, True)
+        Cursor = Cursors.Hand
+        TabStop = True
+        AccessibleRole = AccessibleRole.PushButton
+    End Sub
+    Public Function HeightFor(width_ As Integer) As Integer
+        Dim inner = width_ - Px(52) - Px(10)
+        Return Px(12) + TextRenderer.MeasureText(Text, Theme.Bold, New Size(inner, 0), TextFormatFlags.WordBreak).Height +
+               TextRenderer.MeasureText(Detail, Theme.Small, New Size(inner, 0), TextFormatFlags.WordBreak).Height + Px(14)
+    End Function
+    Protected Overrides Sub OnMouseEnter(e As EventArgs)
+        _over = True : Invalidate() : MyBase.OnMouseEnter(e)
+    End Sub
+    Protected Overrides Sub OnMouseLeave(e As EventArgs)
+        _over = False : Invalidate() : MyBase.OnMouseLeave(e)
+    End Sub
+    Protected Overrides Sub OnKeyDown(e As KeyEventArgs)
+        If e.KeyCode = Keys.Enter OrElse e.KeyCode = Keys.Space Then OnClick(EventArgs.Empty)
+        MyBase.OnKeyDown(e)
+    End Sub
+    Protected Overrides Sub OnPaint(e As PaintEventArgs)
+        Dim g = e.Graphics
+        g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+        Using back As New SolidBrush(If(_over, Theme.SideHover, Theme.SideBack)), edge As New Pen(Theme.Gold, Px(1) * 1.5F), path = Round(New RectangleF(Px(1), Px(1), Width - Px(3), Height - Px(3)), Px(8))
+            g.FillPath(back, path)
+            g.DrawPath(edge, path)
+        End Using
+        Dim s = Px(22)
+        Glyph(g, "bell", New RectangleF(Px(14), Px(12), s, s), Theme.Gold)
+        FillRound(g, New RectangleF(Px(14) + s - Px(6), Px(10), Px(8), Px(8)), Px(4), Theme.Danger)
+        Dim inner = Width - Px(52) - Px(10)
+        Dim top_ = TextRenderer.MeasureText(Text, Theme.Bold, New Size(inner, 0), TextFormatFlags.WordBreak).Height
+        TextRenderer.DrawText(g, Text, Theme.Bold, New Rectangle(Px(52), Px(10), inner, top_), Color.White, TextFormatFlags.WordBreak Or TextFormatFlags.NoPrefix)
+        TextRenderer.DrawText(g, Detail, Theme.Small, New Rectangle(Px(52), Px(10) + top_ + Px(2), inner, Height), Theme.SideText, TextFormatFlags.WordBreak Or TextFormatFlags.NoPrefix)
+    End Sub
+End Class
+
 ''' <summary>A text field with a clear edge, an optional button inside and Enter = go on.</summary>
 Public Class Field
     Inherits Panel

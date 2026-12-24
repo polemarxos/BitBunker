@@ -16,6 +16,8 @@ Public Class MainForm
     Private ReadOnly _tray As New NotifyIcon With {.Text = "BitBunker"}
     Private ReadOnly _timer As New Timer With {.Interval = 15000}
     Private _quitting As Boolean
+    Private _update As UpdateNotice
+    Private _updateTop As Integer
     Private _startHidden As Boolean
     Private _exit As Boolean
     Private _told As Boolean
@@ -48,14 +50,27 @@ Public Class MainForm
 
     Private Sub UpdateFound()
         If IsDisposed OrElse _nav.Count < 4 Then Return
-        _nav(3).Badge = 1
-        _nav(3).Invalidate()
+        ShowUpdateNotice()
         If _tray.Visible AndAlso Not Visible Then _tray.ShowBalloonTip(5000, "BitBunker", Tr("Version {0} is available.", Updater.Available.Version.ToString()), ToolTipIcon.Info)
+    End Sub
+
+    ''' <summary>Under the menu, while a new version is waiting.</summary>
+    Private Sub ShowUpdateNotice()
+        If _update Is Nothing Then Return
+        Dim info = Updater.Available
+        _update.Visible = info IsNot Nothing
+        If info Is Nothing Then Return
+        _update.Text = Tr("Update available")
+        _update.Detail = Tr("Version {0} is ready. Click to update.", info.Version.ToString())
+        _update.AccessibleName = _update.Text & ". " & _update.Detail
+        Dim w = _side.Width - Px(24)
+        _update.SetBounds(Px(12), _updateTop, w, _update.HeightFor(w))
+        _update.Invalidate()
     End Sub
 
     ''' <summary>The update is downloaded: lock everything, replace the files and start again.</summary>
     Private Sub Restart(folder As String)
-        If Session.Count > 0 AndAlso Not AskDialog.Ask(Me, Tr("Update now?"), Tr("BitBunker locks all vaults, closes and starts again in a few seconds."), Tr("Lock and update"), Tr("Cancel")) Then Return
+        If Not AskDialog.Ask(Me, Tr("Update now?"), If(Session.Count > 0, Tr("BitBunker locks all vaults, closes and starts again in a few seconds."), Tr("BitBunker closes and starts again in a few seconds.")), Tr("Update"), Tr("Cancel")) Then Return
         If Session.LockAll(Me, ask:=True) > 0 Then Return
         Log.Write("Updating to " & Updater.Available?.Version?.ToString())
         Updater.ApplyAndRestart(folder)
@@ -101,12 +116,19 @@ Public Class MainForm
             b.SetBounds(Px(12), y, w - Px(24), Px(44))
             y += Px(48)
         Next
+        _updateTop = y + Px(12)
+        _update = New UpdateNotice()
+        AddHandler _update.Click, Sub()
+                                      Go(3)
+                                      DirectCast(_pages(3), SettingsPage).ShowUpdates()
+                                  End Sub
+        _side.Controls.Add(_update)
         Controls.Add(_host)
         Controls.Add(_side)
         ResumeLayout()
         Go(_current)
         SessionChanged()
-        If Updater.Available IsNot Nothing Then _nav(3).Badge = 1
+        ShowUpdateNotice()
         If IsHandleCreated Then Theme.TitleBar(Me)
 
         Dim menu = Menus.Make()

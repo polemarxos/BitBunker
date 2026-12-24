@@ -3,6 +3,13 @@ Imports System.Collections.Generic
 ' Greek texts, keyed by the English text in the code (Tr). Keep {0}, {1} as they are.
 Partial Public Module Lang
     Private ReadOnly Greek As New Dictionary(Of String, String)(StringComparer.Ordinal) From {
+        {"Checking the download...", "Έλεγχος της λήψης..."},
+        {"BitBunker closes and starts again in a few seconds.", "Το BitBunker κλείνει και ξανανοίγει σε λίγα δευτερόλεπτα."},
+        {"Update", "Ενημέρωση"},
+        {"BitBunker is updated", "Το BitBunker ενημερώθηκε"},
+        {"You now have version {0}. Your vaults are locked; open them again with their password.", "Έχετε πλέον την έκδοση {0}. Οι κρύπτες σας είναι κλειδωμένες· ανοίξτε τις ξανά με τον κωδικό τους."},
+        {"Update available", "Νέα ενημέρωση"},
+        {"Version {0} is ready. Click to update.", "Η έκδοση {0} είναι έτοιμη. Πατήστε για ενημέρωση."},
         {"Too much: {0} are needed and {1} fit. Inside the sound, every second holds only about {2}, so this needs about {3} of sound, and this file has {4}. Choose a longer file, hide less, or use the end of the file, which takes any amount.", "Δεν χωράνε: χρειάζονται {0} και υπάρχει χώρος για {1}. Μέσα στον ήχο, κάθε δευτερόλεπτο χωράει μόνο περίπου {2}, οπότε χρειάζεται ήχος περίπου {3}, ενώ αυτό το αρχείο έχει {4}. Διαλέξτε μεγαλύτερο αρχείο, κρύψτε λιγότερα ή χρησιμοποιήστε το τέλος του αρχείου, που χωράει όσα θέλετε."},
         {"Too much: {0} are needed and {1} fit. Inside a photo, every million pixels hold about 370 KB. Choose a larger photo, hide less, or use the end of the file, which takes any amount.", "Δεν χωράνε: χρειάζονται {0} και υπάρχει χώρος για {1}. Μέσα σε μια φωτογραφία, κάθε εκατομμύριο pixels χωράει περίπου 370 KB. Διαλέξτε μεγαλύτερη φωτογραφία, κρύψτε λιγότερα ή χρησιμοποιήστε το τέλος του αρχείου, που χωράει όσα θέλετε."},
         {"The vault is empty, and its file list is in order.", "Η κρύπτη είναι άδεια και η λίστα αρχείων της είναι εντάξει."},
@@ -19,7 +26,6 @@ Partial Public Module Lang
         {"For a USB disk: settings and the log stay in the ""data"" folder next to BitBunker.exe, so nothing is kept on the PC. Copy the whole folder of the app. On another PC, a drive letter needs the free driver there too; without it, vaults open here in the app.", "Για USB: οι ρυθμίσεις και η καταγραφή μένουν στον φάκελο «data» δίπλα στο BitBunker.exe, οπότε δεν μένει τίποτα στον υπολογιστή. Αντιγράψτε ολόκληρο τον φάκελο της εφαρμογής. Σε άλλον υπολογιστή, για γράμμα δίσκου χρειάζεται κι εκεί ο δωρεάν οδηγός· χωρίς αυτόν, οι κρύπτες ανοίγουν εδώ μέσα στην εφαρμογή."},
         {"GitHub could not be reached. Try again later.", "Δεν ήταν δυνατή η σύνδεση με το GitHub. Δοκιμάστε αργότερα."},
         {"List", "Λίστα"},
-        {"Lock and update", "Κλείδωμα και ενημέρωση"},
         {"Look for a new version when BitBunker starts", "Έλεγχος για νέα έκδοση κατά την εκκίνηση"},
         {"Looking...", "Αναζήτηση..."},
         {"Not available in portable mode, because it would leave an entry on this PC.", "Δεν διατίθεται σε φορητή λειτουργία, γιατί θα άφηνε μια καταχώρηση σε αυτόν τον υπολογιστή."},

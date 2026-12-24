@@ -59,7 +59,7 @@ About the second password: every vault has room for two, and an unused place hol
 
 - The installer asks whether to install only for you (the default, no administrator) or for everyone. Uninstalling removes the app, its `tools` folder and the entry for starting with Windows; your vaults are never touched. The WinFsp driver stays in Windows, because other programs may use it; remove it from the Windows settings if you want.
 - Portable: Settings → Portable. The settings and the log move to a `data` folder next to `BitBunker.exe` and nothing stays on the PC. On another PC a drive letter needs WinFsp there too; without it, vaults open in the app. Starting with Windows is not available in portable mode.
-- Updates: at the start BitBunker asks GitHub for the newest release (Settings → Updates can turn this off). An update downloads `BitBunker-win-x64.zip` (never the installer), checks it against the release's `SHA256SUMS.txt`, locks every vault and starts the new version.
+- Updates: at the start BitBunker asks GitHub for the newest release (Settings → Updates can turn this off). A new version shows up under the menu with a bell; clicking it leads to Settings → Updates. An update downloads `BitBunker-win-x64.zip` (never the installer), checks it against the release's `SHA256SUMS.txt`, locks every vault and starts the new version.
 
 ## If the PC shuts down with a vault open
 

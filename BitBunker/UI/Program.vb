@@ -52,8 +52,13 @@ Public Module Program
             Log.Write("Started BitBunker " & GetType(Program).Assembly.GetName().Version.ToString(3))
             Startup.Refresh()
             Dim form As New MainForm(startHidden:=args.Contains("--tray"))
-            If args.Length > 0 AndAlso args(0) <> "--tray" Then AddHandler form.Shown, Sub() form.OpenArgument(args(0))
-            AddHandler form.Shown, Sub() form.CheckForUpdate()
+            If args.Length > 0 AndAlso Not args(0).StartsWith("--") Then AddHandler form.Shown, Sub() form.OpenArgument(args(0))
+            If args.Contains("--updated") Then
+                Log.Write("Updated to " & Updater.CurrentVersion().ToString())
+                AddHandler form.Shown, Sub() form.BeginInvoke(Sub() AskDialog.Tell(form, Tr("BitBunker is updated"), Tr("You now have version {0}. Your vaults are locked; open them again with their password.", Updater.CurrentVersion().ToString())))
+            Else
+                AddHandler form.Shown, Sub() form.CheckForUpdate()
+            End If
             If args.Contains("--tray") Then form.CheckForUpdate()
             Application.Run(form)
             Session.LockAll(Nothing, ask:=False, force:=True)

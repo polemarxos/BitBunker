@@ -11,7 +11,7 @@
     <OptionStrict>On</OptionStrict>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Product>BitBunker</Product>
     <Description>BitBunker - folder encryption</Description>
     <NoWarn>$(NoWarn);WFO1000;BC42358</NoWarn>

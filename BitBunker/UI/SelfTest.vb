@@ -195,6 +195,17 @@ Public Module SelfTest
             Picture(f, tag & "9-settings-end")
             .AutoScrollPosition = Point.Empty
         End With
+        ' a new version is waiting: the notice under the menu leads to the update, at the top of Settings
+        Updater.Available = New UpdateInfo With {.Version = New Version(9, 9, 9), .Notes = "- " & Tr("Check all files...")}
+        f.ChangeLook()
+        f.Go(0)
+        Picture(f, tag & "9-update-notice")
+        Dim notice = f.Controls.OfType(Of Panel)().SelectMany(Function(p) p.Controls.OfType(Of UpdateNotice)()).FirstOrDefault()
+        Check(tag & "update notice is shown", notice IsNot Nothing AndAlso notice.Visible)
+        If notice IsNot Nothing Then notice.Focus() : SendKeys.SendWait("{ENTER}") : Application.DoEvents()
+        Picture(f, tag & "9-update-settings")
+        Updater.Available = Nothing
+        f.ChangeLook()
         ' small window: everything must still be reachable by scrolling
         f.Size = f.MinimumSize
         For i = 0 To 3

@@ -2,6 +2,7 @@ Imports System.Collections.Generic
 Imports System.Drawing
 Imports System.IO
 Imports System.Linq
+Imports System.Threading.Tasks
 Imports System.Windows.Forms
 
 Public Class SettingsPage
@@ -12,6 +13,14 @@ Public Class SettingsPage
     ''' <summary>The new version is downloaded and checked; the window locks everything and restarts.</summary>
     Public Event UpdateReady(folder As String)
     Private _updating As Boolean
+    Private _updateCard As Card
+
+    ''' <summary>From the update notice under the menu.</summary>
+    Public Sub ShowUpdates()
+        If _updateCard Is Nothing Then Return
+        AutoScrollPosition = Point.Empty
+        ShowOnScreen(_updateCard)
+    End Sub
 
     Public Overrides ReadOnly Property IsBusy As Boolean
         Get
@@ -141,8 +150,10 @@ Public Class SettingsPage
                                       update_.Enabled = False : check_.Enabled = False
                                       _updating = True
                                       Try
-                                          Dim progress As New Progress(Of Integer)(Sub(p) status.Say(Tr("Downloading... {0}%", p)))
-                                          Dim folder = Await Updater.DownloadAsync(info, progress)
+                                          Dim progress As New Progress(Of Integer)(Sub(p) status.Say(If(p >= 100, Tr("Checking the download..."), Tr("Downloading... {0}%", p)), Theme.Accent))
+                                          status.Say(Tr("Downloading... {0}%", 0), Theme.Accent)
+                                          ' all of it away from the window, which stays usable: downloading, checking and unpacking take a while
+                                          Dim folder = Await Task.Run(Function() Updater.DownloadAsync(info, progress))
                                           status.Say(Tr("Ready. BitBunker closes and starts again."), Theme.Good)
                                           _updating = False
                                           RaiseEvent UpdateReady(folder)
@@ -156,7 +167,16 @@ Public Class SettingsPage
                                   End Sub
         update_.Visible = False
         page_.Visible = False
-        Content.AddAll(keyCard, startCard, portableCard, updateCard)
+        ' a waiting update comes first, so it is seen at once
+        If Updater.Available IsNot Nothing Then
+            updateCard.Tint = Theme.Gold
+            Content.Controls.Add(updateCard)
+            Content.Controls.SetChildIndex(updateCard, 1)      ' right under the title
+            Content.AddAll(keyCard, startCard, portableCard)
+        Else
+            Content.AddAll(keyCard, startCard, portableCard, updateCard)
+        End If
+        _updateCard = updateCard
         showPortable()
         showUpdate("", If(Updater.Available Is Nothing, Color.Empty, Theme.Accent))
         keyCard.Show_(taken, False)

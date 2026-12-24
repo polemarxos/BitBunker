@@ -102,15 +102,19 @@ Public Module Updater
                 Dim total = If(resp.Content.Headers.ContentLength, -1L)
                 Using src = Await resp.Content.ReadAsStreamAsync(), dst As New FileStream(zip, FileMode.Create, FileAccess.Write)
                     Dim buf(81919) As Byte, done = 0L
+                    Dim last = -1
                     Do
                         Dim n = Await src.ReadAsync(buf, 0, buf.Length)
                         If n <= 0 Then Exit Do
                         Await dst.WriteAsync(buf, 0, n)
                         done += n
-                        If total > 0 Then progress?.Report(CInt(done * 100 \ total))
+                        Dim percent = If(total > 0, CInt(done * 99 \ total), 0)
+                        If percent <> last Then progress?.Report(percent)
+                        last = percent
                     Loop
                 End Using
             End Using
+            progress?.Report(100)
             Dim actual As String
             Using fs = File.OpenRead(zip)
                 actual = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant()
@@ -149,7 +153,7 @@ Public Module Updater
             "set /a n+=1",
             "if %n% lss 30 goto retry",
             ":ok",
-            "start """" ""%BB_APP%\BitBunker.exe"""}
+            "start """" ""%BB_APP%\BitBunker.exe"" --updated"}
         Dim script = Path.Combine(folder, "swap.cmd")
         File.WriteAllLines(script, lines, Text.Encoding.ASCII)
         Dim psi As New ProcessStartInfo(Path.Combine(sys, "cmd.exe"), "/d /c """ & script & """") With {.CreateNoWindow = True, .UseShellExecute = False, .WorkingDirectory = sys}
