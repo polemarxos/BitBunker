@@ -292,6 +292,17 @@ Public Module SelfTest
         page_.ShowMode(0)
     End Sub
 
+    ''' <summary>The addresses of all open Explorer windows.</summary>
+    Private Function ExplorerWindows() As String
+        Dim app = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")), found As New List(Of String)
+        Dim all = CallByName(app, "Windows", CallType.Method)
+        For i = 0 To CInt(CallByName(all, "Count", CallType.Get)) - 1
+            Dim w = CallByName(all, "Item", CallType.Method, i)
+            If w IsNot Nothing Then found.Add(CStr(CallByName(w, "LocationURL", CallType.Get)))
+        Next
+        Return String.Join(" | ", found)
+    End Function
+
     ''' <summary>A real drive letter, used through Windows like any program would.</summary>
     Private Sub DriveTest(work As String)
         If Not DriveSupport.IsReady() Then
@@ -304,6 +315,13 @@ Public Module SelfTest
         Dim data = RandomNumberGenerator.GetBytes(20_000_003), d = letter & ":\"
         Using m As New MountedVault(VaultStore.Open(v, pw), letter)
             Check("drive is there", Directory.Exists(d))
+            Shell.OpenFolder(d)
+            Dim shown = "", limit = Stopwatch.StartNew(), wanted = "file:///" & d.Replace("\", "/")
+            While Not shown.Contains(wanted) AndAlso limit.Elapsed.TotalSeconds < 40
+                Threading.Thread.Sleep(500)
+                shown = ExplorerWindows()
+            End While
+            Check("Explorer shows the drive itself", shown.Contains(wanted), "[" & shown & "]")
             Directory.CreateDirectory(d & "Φάκελος\μέσα")
             File.WriteAllBytes(d & "Φάκελος\big.bin", data)
             Check("reads back", File.ReadAllBytes(d & "Φάκελος\big.bin").AsSpan().SequenceEqual(data))

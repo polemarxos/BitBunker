@@ -200,7 +200,7 @@ Partial Public Module Lang
         {"Open in the app", "Ανοιχτή στην εφαρμογή"},
         {"read-only", "μόνο ανάγνωση"},
         {"Open {0}", "Άνοιγμα {0}"},
-        {"Show files", "Εμφάνιση αρχείων"},
+        {"Open folder", "Άνοιγμα φακέλου"},
         {"Lock", "Κλείδωμα"},
         {"Locked", "Κλειδωμένη"},
         {"Open", "Άνοιγμα"},

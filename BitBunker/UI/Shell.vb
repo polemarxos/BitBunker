@@ -51,8 +51,12 @@ Public Module Shell
         Run("explorer.exe", "/select,""" & path_ & """")
     End Sub
 
+    ''' <summary>
+    ''' Shows a folder or a drive in Explorer. Windows gets the path itself, not a command line for explorer.exe:
+    ''' that one misreads a quoted "X:\" and then shows its start folder instead.
+    ''' </summary>
     Public Sub OpenFolder(path_ As String)
-        Run("explorer.exe", """" & path_.TrimEnd("\"c) & If(path_.EndsWith(":\"), "\\", "") & """")
+        OpenLink(path_)
     End Sub
 
     Public Sub OpenLink(url As String)

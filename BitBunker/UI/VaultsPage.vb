@@ -115,13 +115,8 @@ Public Class VaultsPage
             Dim text_ = If(m.IsDrive, Tr("Open as drive {0}", m.Letter & ":"), Tr("Open in the app"))
             If m.Store.IsReadOnly Then text_ &= " · " & Tr("read-only")
             state.Say(text_, Theme.Good)
-            If m.IsDrive Then
-                Dim go As New FlatButton(Tr("Open {0}", m.Letter & ":"), Look.Normal, "drive")
-                AddHandler go.Click, Sub() Shell.OpenFolder(m.Letter & ":\")
-                buttons.Controls.Add(go)
-            End If
-            Dim look_ As New FlatButton(Tr("Show files"), Look.Normal, "folder"), lock_ As New FlatButton(Tr("Lock"), Look.Primary, "lock")
-            AddHandler look_.Click, Sub() Session.Browse(FindForm(), known.Folder)
+            Dim look_ As New FlatButton(Tr("Open folder"), Look.Normal, "folder"), lock_ As New FlatButton(Tr("Lock"), Look.Primary, "lock")
+            AddHandler look_.Click, Sub() ShowVault(known.Folder, m)
             AddHandler lock_.Click, Sub() Session.LockVault(FindForm(), known.Folder, ask:=True)
             buttons.Controls.Add(look_)
             buttons.Controls.Add(lock_)
@@ -234,6 +229,11 @@ Public Class VaultsPage
         ElseIf driveProblem <> "" Then
             Notice(Tr("The drive could not be made, so the vault is open here in the app. {0}", driveProblem), Theme.Warn)
         End If
-        If opened.IsDrive Then Shell.OpenFolder(opened.Letter & ":\") Else Session.Browse(FindForm(), known.Folder)
+        ShowVault(known.Folder, opened)
+    End Sub
+
+    ''' <summary>The drive in Explorer, or the window of the app when there is no drive.</summary>
+    Private Sub ShowVault(folder As String, m As MountedVault)
+        If m.IsDrive Then Shell.OpenFolder(m.Letter & ":\") Else Session.Browse(FindForm(), folder)
     End Sub
 End Class
