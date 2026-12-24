@@ -81,7 +81,8 @@ Public Class VaultsPage
             Dim total = store.Totals().Bytes
             Dim result = Await Task.Run(Function() store.Check(_job.Reporter(title_, total), token))
             If result.Bad.Count = 0 AndAlso Not store.Damaged Then
-                _job.Done(Tr("Everything is in order"), Tr("All {0} files ({1}) were read and are exactly as they were saved.", result.Files, Fmt.Bytes(total)), Theme.Good)
+                _job.Done(Tr("Everything is in order"), If(result.Files = 0, Tr("The vault is empty, and its file list is in order."),
+                          Tr("All {0} files ({1}) were read and are exactly as they were saved.", result.Files, Fmt.Bytes(total))), Theme.Good)
             Else
                 Dim list = String.Join(vbLf, result.Bad.Take(15)) & If(result.Bad.Count > 15, vbLf & "…", "")
                 _job.Done(Tr("Damaged files found"),

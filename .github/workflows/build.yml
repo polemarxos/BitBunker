@@ -104,7 +104,7 @@ jobs:
   release:
     needs: build
     # a new version in BitBunker.vbproj is released by itself; an existing one is left alone
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.create_release
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.create_release)
     runs-on: ubuntu-latest
     permissions:
       contents: write

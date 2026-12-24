@@ -3,6 +3,7 @@ Imports System.Collections.Generic
 ' Greek texts, keyed by the English text in the code (Tr). Keep {0}, {1} as they are.
 Partial Public Module Lang
     Private ReadOnly Greek As New Dictionary(Of String, String)(StringComparer.Ordinal) From {
+        {"The vault is empty, and its file list is in order.", "Η κρύπτη είναι άδεια και η λίστα αρχείων της είναι εντάξει."},
         {"All {0} files ({1}) were read and are exactly as they were saved.", "Διαβάστηκαν και τα {0} αρχεία ({1}) και είναι ακριβώς όπως αποθηκεύτηκαν."},
         {"BitBunker cannot write to its own folder. Copy BitBunker.exe and winfsp-msil.dll to a USB disk or another folder first.", "Το BitBunker δεν μπορεί να γράψει στον φάκελό του. Αντιγράψτε πρώτα τα BitBunker.exe και winfsp-msil.dll σε ένα USB ή σε άλλο φάκελο."},
         {"BitBunker locks all vaults, closes and starts again in a few seconds.", "Το BitBunker κλειδώνει όλες τις κρύπτες, κλείνει και ξανανοίγει σε λίγα δευτερόλεπτα."},
