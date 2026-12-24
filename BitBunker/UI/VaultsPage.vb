@@ -190,6 +190,7 @@ Public Class VaultsPage
 
     Friend Sub AddExisting(folder As String)
         If Not VaultStore.IsVault(folder) AndAlso Not SecFolder.IsSecFolder(folder) Then
+            If Directory.Exists(folder) Then Log.Write("Not a vault or .sec folder: " & SecFolder.Describe(folder))
             Notice(Tr("There is no BitBunker vault and no encrypted .sec folder here: {0}", folder), Theme.Danger)
             Return
         End If
@@ -273,7 +274,10 @@ Public Class VaultsPage
                     Throw
                 End Try
             End Sub)
-            If d.ShowDialog(FindForm()) <> DialogResult.OK Then Return
+            If d.ShowDialog(FindForm()) <> DialogResult.OK Then
+                If SecFolder.IsSecFolder(known.Folder) Then Log.Write(".sec folder not opened: " & SecFolder.Describe(known.Folder))
+                Return
+            End If
         End Using
         Session.Add(known.Folder, opened)
         Dim sec = TryCast(opened.Store, SecFolder)

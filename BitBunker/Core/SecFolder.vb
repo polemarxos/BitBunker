@@ -71,18 +71,51 @@ Public NotInheritable Class SecFolder
         End Try
     End Function
 
-    ''' <summary>The folder holds the small key file, whose name is ".key" encrypted.</summary>
+    ''' <summary>
+    ''' A folder whose name ends in ".sec", or whose files look like these: names in base64url, at least 36 bytes, and the
+    ''' same salt at the start of all of them. The small key file is not needed, because copies and backups may leave it out.
+    ''' </summary>
     Public Shared Function IsSecFolder(folder As String) As Boolean
-        If folder = "" OrElse Not Directory.Exists(folder) Then Return False
+        If folder = "" OrElse Not Directory.Exists(folder) OrElse VaultStore.IsVault(folder) Then Return False
+        If Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)).EndsWith(".sec", StringComparison.OrdinalIgnoreCase) Then Return True
+        Dim look = Sample(folder, 48)
+        Return look.Matching > 0 AndAlso look.Salts = 1
+    End Function
+
+    ''' <summary>A few files near the top: how many look encrypted this way, and how many different salts they have.</summary>
+    Private Shared Function Sample(folder As String, most As Integer) As (Files As Integer, Matching As Integer, Salts As Integer)
+        Dim files = 0, matching = 0, salts As New HashSet(Of String), queue As New Queue(Of (Dir As DirectoryInfo, Depth As Integer))
+        queue.Enqueue((New DirectoryInfo(folder), 0))
         Try
-            Return New DirectoryInfo(folder).EnumerateFiles().Any(Function(f)
-                                                                      If f.Length <> HeaderSize Then Return False
-                                                                      Dim n = DecodeName(f.Name)
-                                                                      Return n IsNot Nothing AndAlso (n.Length = 4 OrElse n.Length = 20)
-                                                                  End Function)
+            While queue.Count > 0 AndAlso files < most
+                Dim d = queue.Dequeue()
+                For Each f In d.Dir.EnumerateFiles()
+                    files += 1
+                    If f.Length >= HeaderSize AndAlso DecodeName(f.Name) IsNot Nothing Then
+                        Dim head(15) As Byte
+                        Using fs As New FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1)
+                            fs.ReadExactly(head, 0, 16)
+                        End Using
+                        matching += 1
+                        salts.Add(Convert.ToHexString(head))
+                    End If
+                    If files >= most Then Exit For
+                Next
+                If d.Depth < 4 Then
+                    For Each sub_ In d.Dir.EnumerateDirectories()
+                        If sub_.LinkTarget Is Nothing Then queue.Enqueue((sub_, d.Depth + 1))
+                    Next
+                End If
+            End While
         Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
-            Return False
         End Try
+        Return (files, matching, salts.Count)
+    End Function
+
+    ''' <summary>For the log when a folder cannot be opened: counts only, no names.</summary>
+    Public Shared Function Describe(folder As String) As String
+        Dim look = Sample(folder, 500)
+        Return $"{look.Files} files looked at, {look.Matching} look encrypted, {look.Salts} different salts"
     End Function
 
     Public Sub New(folder As String, password As String)
@@ -90,17 +123,20 @@ Public NotInheritable Class SecFolder
         _folder = Path.GetFullPath(folder)
         IsReadOnly = True
         If String.IsNullOrEmpty(password) Then Throw New ArgumentException(Tr("Type a password."))
-        If Not IsSecFolder(_folder) Then Throw New VaultException(Tr("This is not an encrypted .sec folder: {0}", folder))
+        If Not Directory.Exists(_folder) Then Throw New VaultException(Tr("This is not an encrypted .sec folder: {0}", folder))
         Dim secret = Encoding.UTF8.GetBytes(password)
         Try
             Dim all As New List(Of Item)
             Collect(New DirectoryInfo(_folder), all)
+            If all.Count = 0 Then Throw New VaultException(Tr("This is not an encrypted .sec folder: {0}", folder))
             For Each i In all
                 Unlock(i, secret)
             Next
-            ' the known check settles it; otherwise some contents must make sense, clearly enough for the number of files tried
+            ' the known check settles it; otherwise contents must make sense, clearly enough for the number of files tried:
+            ' one file that is very sure, or several that together are (a wrong key gives random data in every file)
             Dim needed = 20 + CInt(Math.Log2(all.Count + 1))
-            If Not all.Any(Function(i) i.Known OrElse i.Kind.Bits >= needed) Then
+            Dim together = all.Where(Function(i) i.Kind.Bits >= 14).OrderByDescending(Function(i) i.Kind.Bits).Take(4).Sum(Function(i) i.Kind.Bits)
+            If Not all.Any(Function(i) i.Known OrElse i.Kind.Bits >= needed) AndAlso together < needed + 28 Then
                 Throw New CryptographicException(Tr("Wrong password, or the folder has only files of a kind BitBunker does not know."))
             End If
             Dim container = all.FirstOrDefault(Function(i) i.Known AndAlso Path.GetDirectoryName(i.Path) = _folder)

@@ -112,6 +112,29 @@ Public Class SecFolderTests
         End Using
     End Sub
 
+    ''' <summary>A backup without the small key file, in a folder without ".sec", with many photos: each alone is not sure enough.</summary>
+    <Fact> Public Sub ManyPhotosWithoutTheKeyFile()
+        Using t As New TempDir()
+            Lang.Init("en")
+            Dim files As New Dictionary(Of String, Byte())
+            For i = 1 To 300
+                files("p" & i & ".jpg") = New Byte() {255, 216, 255, 224}.Concat(RandomNumberGenerator.GetBytes(2000 + i)).ToArray()
+            Next
+            Make(t.P("pages"), files, False)
+            For Each f In Directory.GetFiles(t.P("pages")).Where(Function(x) New FileInfo(x).Length = 36)
+                File.Delete(f)
+            Next
+            Assert.True(SecFolder.IsSecFolder(t.P("pages")))
+            Using s As New SecFolder(t.P("pages"), Pw)
+                Assert.Equal(300, s.Totals().Files)
+                Assert.Equal(files("p1.jpg"), All(s, "\Photo 1.jpg"))
+            End Using
+            Assert.Throws(Of CryptographicException)(Sub()
+                                                         Dim s As New SecFolder(t.P("pages"), "κωδικός 13")
+                                                     End Sub)
+        End Using
+    End Sub
+
     <Fact> Public Sub TheCounterRunsOver()
         Using t As New TempDir()
             Dim files = Samples(), iv = Enumerable.Repeat(CByte(255), 16).ToArray()
@@ -137,6 +160,23 @@ Public Class SecFolderTests
                                                              End Sub)
                 Next
             Next
+            ' a folder that only has the name, and one whose files look right but have different salts
+            Directory.CreateDirectory(t.P("empty.sec"))
+            Assert.True(SecFolder.IsSecFolder(t.P("empty.sec")))
+            Assert.Throws(Of VaultException)(Sub()
+                                                  Dim s As New SecFolder(t.P("empty.sec"), "12345678")
+                                              End Sub)
+            Directory.CreateDirectory(t.P("mixed"))
+            File.WriteAllBytes(t.P("mixed", "QUJDREVGR0hJSktMTU5PUA"), RandomNumberGenerator.GetBytes(100))
+            File.WriteAllBytes(t.P("mixed", "UVJTVFVWV1hZWltcXV5fYA"), RandomNumberGenerator.GetBytes(100))
+            Assert.False(SecFolder.IsSecFolder(t.P("mixed")))
+            ' a BitBunker vault with one file has file names that look alike, but it is not one
+            VaultStore.Create(t.P("vault"), Pw)
+            Using v = VaultStore.Open(t.P("vault"), Pw)
+                Dim n = v.CreateNode("\a", False)
+                v.Write(n, 0, New Byte(99) {}, 0, 100)
+            End Using
+            Assert.False(SecFolder.IsSecFolder(t.P("vault")))
             Directory.CreateDirectory(t.P("plain"))
             File.WriteAllBytes(t.P("plain", "photo.jpg"), New Byte(35) {})
             Assert.False(SecFolder.IsSecFolder(t.P("plain")))
