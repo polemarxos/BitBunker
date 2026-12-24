@@ -1,0 +1,40 @@
+name: Drive stress
+# Manual: repeats the drive test and, when one run hangs, shows what every thread was doing.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stress:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - shell: pwsh
+        run: |
+          dotnet publish BitBunker -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist/app
+          if ($LASTEXITCODE) { exit 1 }
+          dotnet tool install -g dotnet-stack
+          $bad = 0
+          foreach ($i in 1..15) {
+            $t = Get-Date
+            $p = Start-Process dist/app/BitBunker.exe -ArgumentList '--selftest', "$PWD/check/$i", 'drive', 'short' -PassThru
+            if (-not $p.WaitForExit(150000)) {
+              "RUN $i HANGS"; $bad = 1
+              Get-Content "check/$i/selftest.txt" -Encoding utf8
+              foreach ($q in Get-Process BitBunker) { "PROCESS $($q.Id)"; & "$env:USERPROFILE\.dotnet\tools\dotnet-stack.exe" report -p $q.Id }
+              Get-Process BitBunker | Stop-Process -Force
+              Start-Sleep 3
+            } else {
+              "run $i exit $($p.ExitCode) $([int]((Get-Date) - $t).TotalSeconds) s"
+              if ($p.ExitCode) { $bad = 1; Get-Content "check/$i/selftest.txt" -Encoding utf8 | Select-String -NotMatch '^ok' }
+            }
+          }
+          exit $bad

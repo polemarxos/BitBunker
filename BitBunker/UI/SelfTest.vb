@@ -19,6 +19,8 @@ Public Module SelfTest
 
     Private Sub Check(name As String, ok As Boolean, Optional detail As String = "")
         _lines.Add(If(ok, "ok    ", "FAIL  ") & name & If(detail = "", "", "  " & detail))
+        ' also at once, so that a test that hangs shows how far it came
+        File.WriteAllLines(Path.Combine(_out, "selftest.txt"), _lines)
         If Not ok Then _bad += 1
     End Sub
 
@@ -44,7 +46,7 @@ Public Module SelfTest
             If options.Contains("drive") Then
                 DriveTest(work)
                 CrashTest(work)
-                MediaTest(work)
+                If Not options.Contains("short") Then MediaTest(work)
             Else
                 For Each language_ In {"el", "en"}
                     For Each look In {1, 2}
