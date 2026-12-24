@@ -818,6 +818,7 @@ Public NotInheritable Class VaultStore
                 Array.Copy(n.Chunk, inside, buffer, start + done, take)
                 done += take
             End While
+            If n.Handles_ = 0 Then CloseData(n)      ' read without OpenNode: keep nothing open
             Return count
         End SyncLock
     End Function
