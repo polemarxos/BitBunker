@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.1
+- When files do not fit inside a song or a video, BitBunker now says how long the sound has to be (every second of sound holds only about 11 KB), and the same for photos
+
 ## 1.0.0
 - Hidden drives: encrypted vaults as a drive letter or inside the app
 - Hide encrypted files in a photo, a song, a video or behind the end of any file

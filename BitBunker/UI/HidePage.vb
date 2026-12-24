@@ -237,6 +237,11 @@ Public Class HidePage
         ShowFit()
     End Sub
 
+    Private Shared Function Length(seconds As Double) As String
+        Dim t = TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, seconds)))
+        Return If(t.TotalHours >= 1, $"{CInt(Math.Floor(t.TotalHours))}:{t.Minutes:00}:{t.Seconds:00}", $"{t.Minutes}:{t.Seconds:00}")
+    End Function
+
     ''' <summary>"" when the choice works.</summary>
     Private Function ShowFit() As String
         Dim text_ = "", color_ = Theme.Good, problem = ""
@@ -256,6 +261,14 @@ Public Class HidePage
                 Dim need = Estimate(_contents)
                 If need > _room Then
                     problem = Tr("Too much: {0} are needed and {1} fit. Choose a larger file, or the end of the file.", Fmt.Bytes(need), Fmt.Bytes(_room))
+                    If _sound IsNot Nothing AndAlso _sound.Rate > 0 AndAlso _sound.Channels > 0 Then
+                        ' one bit in every sample: tell how long the sound has to be
+                        Dim seconds = (need + Stego.HeadSize) * 8.0 / (_sound.Rate * _sound.Channels)
+                        problem = Tr("Too much: {0} are needed and {1} fit. Inside the sound, every second holds only about {2}, so this needs about {3} of sound, and this file has {4}. Choose a longer file, hide less, or use the end of the file, which takes any amount.",
+                                     Fmt.Bytes(need), Fmt.Bytes(_room), Fmt.Bytes(CLng(_sound.Rate * _sound.Channels / 8)), Length(seconds), Length(_sound.Seconds))
+                    ElseIf _kind = CoverKind.Picture Then
+                        problem = Tr("Too much: {0} are needed and {1} fit. Inside a photo, every million pixels hold about 370 KB. Choose a larger photo, hide less, or use the end of the file, which takes any amount.", Fmt.Bytes(need), Fmt.Bytes(_room))
+                    End If
                 Else
                     Dim part = need / _room
                     text_ = Tr("It fits: {0} of {1}.", Fmt.Bytes(need), Fmt.Bytes(_room))

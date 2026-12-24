@@ -3,6 +3,8 @@ Imports System.Collections.Generic
 ' Greek texts, keyed by the English text in the code (Tr). Keep {0}, {1} as they are.
 Partial Public Module Lang
     Private ReadOnly Greek As New Dictionary(Of String, String)(StringComparer.Ordinal) From {
+        {"Too much: {0} are needed and {1} fit. Inside the sound, every second holds only about {2}, so this needs about {3} of sound, and this file has {4}. Choose a longer file, hide less, or use the end of the file, which takes any amount.", "Δεν χωράνε: χρειάζονται {0} και υπάρχει χώρος για {1}. Μέσα στον ήχο, κάθε δευτερόλεπτο χωράει μόνο περίπου {2}, οπότε χρειάζεται ήχος περίπου {3}, ενώ αυτό το αρχείο έχει {4}. Διαλέξτε μεγαλύτερο αρχείο, κρύψτε λιγότερα ή χρησιμοποιήστε το τέλος του αρχείου, που χωράει όσα θέλετε."},
+        {"Too much: {0} are needed and {1} fit. Inside a photo, every million pixels hold about 370 KB. Choose a larger photo, hide less, or use the end of the file, which takes any amount.", "Δεν χωράνε: χρειάζονται {0} και υπάρχει χώρος για {1}. Μέσα σε μια φωτογραφία, κάθε εκατομμύριο pixels χωράει περίπου 370 KB. Διαλέξτε μεγαλύτερη φωτογραφία, κρύψτε λιγότερα ή χρησιμοποιήστε το τέλος του αρχείου, που χωράει όσα θέλετε."},
         {"The vault is empty, and its file list is in order.", "Η κρύπτη είναι άδεια και η λίστα αρχείων της είναι εντάξει."},
         {"All {0} files ({1}) were read and are exactly as they were saved.", "Διαβάστηκαν και τα {0} αρχεία ({1}) και είναι ακριβώς όπως αποθηκεύτηκαν."},
         {"BitBunker cannot write to its own folder. Copy BitBunker.exe and winfsp-msil.dll to a USB disk or another folder first.", "Το BitBunker δεν μπορεί να γράψει στον φάκελό του. Αντιγράψτε πρώτα τα BitBunker.exe και winfsp-msil.dll σε ένα USB ή σε άλλο φάκελο."},

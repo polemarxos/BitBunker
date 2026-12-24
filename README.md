@@ -22,6 +22,8 @@ Folder encryption for Windows, in Greek and English. VB.NET (.NET 10), light and
 | Video (MP4, MKV, MOV, AVI...) | in the film's sound; the picture is copied unchanged, saved as MKV | yes |
 | Any other file | no | yes |
 
+How much fits inside: about 370 KB for every million pixels of a photo, and about 11 KB for every second of stereo sound (so 1 MB needs a song or video of about 1½ minutes). The end of a file takes any amount.
+
 **If you forget the password, nobody can open the files again.** Passwords are never saved.
 
 ![Hidden drives](docs/screenshots/1-drives.png)
