@@ -8,3 +8,7 @@
 - Opens encrypted .sec folders read-only and copies them into a vault
 - Ctrl+Alt+L locks everything from any program
 - Can start with Windows, next to the clock
+- Check all files of a vault for damage
+- Pictures of photos and videos in the vault window
+- Portable mode for a USB disk
+- Installer, and updates itself

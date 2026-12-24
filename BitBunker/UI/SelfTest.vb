@@ -153,6 +153,7 @@ Public Module SelfTest
             Threading.Thread.Sleep(5)
         End While
         Check(tag & "check of an empty vault", Not vaults_.IsBusy)
+        Picture(f, tag & "7-check")
 
         Session.Browse(f, v)
         Dim b = Application.OpenForms.OfType(Of BrowseForm)().First()

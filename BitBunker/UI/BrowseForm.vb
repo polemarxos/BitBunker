@@ -213,7 +213,7 @@ Public Class BrowseForm
 
     Private Sub Spacing()
         ' LVM_SETICONSPACING: room for the picture and two lines of name
-        Dim cx = ThumbSize + Px(28), cy = ThumbSize + Px(52)
+        Dim cx = ThumbSize + Px(28), cy = ThumbSize + Px(40)
         SendMessage(_list.Handle, &H1035, IntPtr.Zero, New IntPtr((cy << 16) Or cx))
     End Sub
 
@@ -240,10 +240,14 @@ Public Class BrowseForm
         Using back As New SolidBrush(If(e.Item.Selected, Theme.AccentSoft, Theme.Surface))
             g.FillRectangle(back, b)
         End Using
-        Dim size_ = ThumbSize, box As New Rectangle(b.X + (b.Width - size_) \ 2, b.Y + Px(6), size_, size_)
+        ' the list gives each tile less room than the spacing: the picture shrinks so one line of name always fits
+        Dim lineHeight = TextRenderer.MeasureText("Ag", Theme.Small).Height
+        Dim size_ = Math.Max(Px(24), Math.Min(ThumbSize, Math.Min(b.Width - Px(8), b.Height - lineHeight - Px(12))))
+        Dim box As New Rectangle(b.X + (b.Width - size_) \ 2, b.Y + Px(4), size_, size_)
         Dim picture As Bitmap = Nothing
         If _thumbs.TryGetValue(n, picture) Then
-            Dim w = picture.Width, h = picture.Height
+            Dim k = Math.Min(1.0, size_ / CDbl(Math.Max(picture.Width, picture.Height)))
+            Dim w = CInt(picture.Width * k), h = CInt(picture.Height * k)
             Dim place As New Rectangle(box.X + (size_ - w) \ 2, box.Y + (size_ - h) \ 2, w, h)
             g.DrawImage(picture, place)
             Using line As New Pen(Theme.Line)
@@ -261,9 +265,9 @@ Public Class BrowseForm
             Dim s_ = size_ * 0.42F
             Glyph(g, kind, New RectangleF(box.X + (size_ - s_) / 2, box.Y + (size_ - s_) / 2, s_, s_), If(n.IsFolder, Theme.Accent, Theme.Muted))
         End If
-        Dim textBox As New Rectangle(b.X + Px(4), box.Bottom + Px(6), b.Width - Px(8), b.Bottom - box.Bottom - Px(6))
+        Dim textBox As New Rectangle(b.X + Px(4), box.Bottom + Px(4), b.Width - Px(8), lineHeight)
         TextRenderer.DrawText(g, n.Name, Theme.Small, textBox, Theme.Fore,
-                              TextFormatFlags.HorizontalCenter Or TextFormatFlags.WordBreak Or TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix Or TextFormatFlags.TextBoxControl)
+                              TextFormatFlags.HorizontalCenter Or TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix Or TextFormatFlags.SingleLine)
     End Sub
 
     ''' <summary>Makes the missing pictures of this folder, one after another in the background.</summary>
