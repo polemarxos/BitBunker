@@ -105,6 +105,7 @@ Public Class BrowseForm
                                               End If
                                       End Select
                                   End Sub
+        AddHandler _list.ClientSizeChanged, Sub() FitColumns()
         Controls.AddRange({_tools, _where, _list, _bar, _foot})
         AddHandler _up.Click, Sub() GoUp()
         AddHandler _addFiles.Click, Sub()
@@ -168,7 +169,13 @@ Public Class BrowseForm
         _foot.SetBounds(pad, bottom_, w, h)
         _bar.SetBounds(pad, bottom_ - Px(12), w, Px(6))
         _list.SetBounds(pad, y, w, Math.Max(Px(60), bottom_ - y - Px(18)))
-        If _list.Columns.Count = 3 Then _list.Columns(0).Width = Math.Max(Px(160), _list.Width - _list.Columns(1).Width - _list.Columns(2).Width - SystemInformation.VerticalScrollBarWidth - 2)
+        FitColumns()
+    End Sub
+
+    Private Sub FitColumns()
+        If _list.Columns.Count < 3 Then Return
+        Dim w = Math.Max(Px(160), _list.ClientSize.Width - _list.Columns(1).Width - _list.Columns(2).Width)
+        If _list.Columns(0).Width <> w Then _list.Columns(0).Width = w
     End Sub
 
     Private Sub DrawHeader(sender As Object, e As DrawListViewColumnHeaderEventArgs)

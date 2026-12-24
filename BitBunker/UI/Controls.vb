@@ -140,14 +140,43 @@ Public Class Row
     End Function
 
     Public Function HeightFor(width As Integer) As Integer Implements IFlexible.HeightFor
+        If Fill Is Nothing Then Return Wrap(width, False)
         Dim fw = FillWidth(width)
         Return If(Controls.Count = 0, 0, Controls.Cast(Of Control)().Max(Function(c) Stack.ChildHeight(c, If(c Is Fill, fw, c.Width))))
     End Function
 
+    ''' <summary>Without a Fill: what does not fit goes to the next line.</summary>
+    Private Function Wrap(width As Integer, place As Boolean) As Integer
+        Dim y = 0, first = 0
+        While first < Controls.Count
+            Dim last = first, used = Controls(first).Width
+            While last + 1 < Controls.Count AndAlso used + Gap + Controls(last + 1).Width <= width
+                last += 1
+                used += Gap + Controls(last).Width
+            End While
+            Dim line = Controls.Cast(Of Control)().Skip(first).Take(last - first + 1).ToArray()
+            Dim h = line.Max(Function(c) Stack.ChildHeight(c, c.Width)), x = If(ToRight, Math.Max(0, width - used), 0)
+            If first > 0 Then y += Gap
+            If place Then
+                For Each c In line
+                    Dim ch = Stack.ChildHeight(c, c.Width)
+                    c.SetBounds(x, y + (h - ch) \ 2, c.Width, ch)
+                    x += c.Width + Gap
+                Next
+            End If
+            y += h
+            first = last + 1
+        End While
+        Return y
+    End Function
+
     Protected Overrides Sub OnLayout(e As LayoutEventArgs)
         If Controls.Count = 0 Then Return
+        If Fill Is Nothing Then
+            Wrap(ClientSize.Width, True)
+            Return
+        End If
         Dim fw = FillWidth(ClientSize.Width), x = 0
-        If Fill Is Nothing AndAlso ToRight Then x = Math.Max(0, ClientSize.Width - Controls.Cast(Of Control)().Sum(Function(c) c.Width) - Gap * (Controls.Count - 1))
         For Each c As Control In Controls
             Dim w = If(c Is Fill, fw, c.Width), h = Stack.ChildHeight(c, w)
             c.SetBounds(x, (ClientSize.Height - h) \ 2, w, h)
@@ -185,6 +214,8 @@ Public Class FlatButton
     Public Property Look As Look
     Public Property GlyphName As String
     Private _hover, _down As Boolean
+    ''' <summary>Where the text was really drawn, for the self-test.</summary>
+    Friend TextLeft As Integer = Px(6)
 
     Public Sub New(text As String, Optional look_ As Look = Look.Normal, Optional glyph_ As String = "")
         SetStyle(ControlStyles.UserPaint Or ControlStyles.AllPaintingInWmPaint Or ControlStyles.OptimizedDoubleBuffer Or ControlStyles.ResizeRedraw Or
@@ -285,7 +316,9 @@ Public Class FlatButton
         If GlyphName = "" Then
             TextRenderer.DrawText(e.Graphics, Text, Font, New Rectangle(Px(6), 0, Width - Px(12), Height), fore_, flags Or TextFormatFlags.HorizontalCenter)
         Else
-            Dim tw = TextRenderer.MeasureText(Text, Font, Size.Empty, flags).Width
+            ' without the ellipsis flag: with it an empty size measures next to nothing
+            Dim tw = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding Or TextFormatFlags.NoPrefix).Width
+            TextLeft = Math.Max(Px(8), (Width - tw - Px(24)) \ 2) + Px(24)
             Dim x = Math.Max(Px(8), (Width - tw - Px(24)) \ 2)
             Glyph(e.Graphics, GlyphName, New RectangleF(x, (Height - icon_) / 2.0F, icon_, icon_), fore_)
             TextRenderer.DrawText(e.Graphics, Text, Font, New Rectangle(x + Px(24), 0, Width - x - Px(26), Height), fore_, flags)

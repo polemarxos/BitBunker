@@ -182,7 +182,7 @@ Partial Public Module Lang
         {"All files", "Όλα τα αρχεία"},
         {"Save the locked folder as", "Αποθήκευση του κλειδωμένου φακέλου ως"},
         {"Install the driver", "Εγκατάσταση οδηγού"},
-        {"Encrypted vaults that open as a drive, like V:, or right here in the app.", "Κρυπτογραφημένες κρύπτες που ανοίγουν σαν δίσκος, π.χ. V:, ή εδώ μέσα στην εφαρμογή."},
+        {"Encrypted vaults that open as a drive, like V:, or right here in the app.", "Κρύπτες με κωδικό, που ανοίγουν σαν δίσκος, π.χ. V:, ή εδώ μέσα στην εφαρμογή."},
         {"New vault", "Νέα κρύπτη"},
         {"Add an existing one", "Προσθήκη υπάρχουσας"},
         {"For a drive letter Windows needs a free driver", "Για γράμμα δίσκου τα Windows χρειάζονται έναν δωρεάν οδηγό"},

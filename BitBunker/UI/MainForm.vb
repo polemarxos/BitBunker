@@ -64,6 +64,7 @@ Public Class MainForm
         For Each b In _nav
             w = Math.Max(w, TextRenderer.MeasureText(b.Text, b.Font).Width + Px(44) + Px(38) + Px(24))
         Next
+        w = Math.Max(w, Px(70) + sub_.Width + Px(18))
         _side.Width = w
         Dim y = Px(92)
         For Each b In _nav

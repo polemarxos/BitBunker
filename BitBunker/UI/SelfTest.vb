@@ -79,6 +79,8 @@ Public Module SelfTest
             If TypeOf c Is FlatButton AndAlso c.Text <> "" AndAlso Not TypeOf c Is Picker AndAlso Not TypeOf c Is NavButton Then
                 Dim need = TextRenderer.MeasureText(c.Text, c.Font, Size.Empty, TextFormatFlags.NoPadding).Width + If(DirectCast(c, FlatButton).GlyphName = "", Px(12), Px(34))
                 If need > c.Width Then Check(where, False, $"text needs {need}, has {c.Width}")
+                need = DirectCast(c, FlatButton).TextLeft + TextRenderer.MeasureText(c.Text, c.Font, Size.Empty, TextFormatFlags.NoPadding).Width
+                If need > c.Width Then Check(where, False, $"text is drawn up to {need}, the button ends at {c.Width}")
             ElseIf TypeOf c Is NavButton OrElse TypeOf c Is Picker Then
                 Dim need = TextRenderer.MeasureText(c.Text, c.Font, Size.Empty, TextFormatFlags.NoPadding).Width + If(TypeOf c Is Picker, Px(38), Px(52))
                 If need > c.Width Then Check(where, False, $"text needs {need}, has {c.Width}")

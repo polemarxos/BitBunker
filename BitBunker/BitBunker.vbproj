@@ -18,6 +18,15 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
 
+  <!-- WinFsp's library reads its own version from its file, so it stays next to the exe instead of inside it -->
+  <Target Name="KeepWinFspBesideTheExe" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Condition="'%(Filename)' == 'winfsp-msil'">
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
     <PackageReference Include="winfsp.net" Version="2.1.25156" />
