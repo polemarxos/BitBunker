@@ -1,0 +1,74 @@
+Option Strict On
+
+Imports System.Collections.Generic
+Imports System.IO
+Imports System.Linq
+Imports System.Text.Json
+
+''' <summary>A vault the user added to the list. Passwords are never saved.</summary>
+Public Class KnownVault
+    Public Property Folder As String = ""
+    Public Property Letter As String = ""
+    Public Property [ReadOnly] As Boolean
+End Class
+
+Public Class AppSettings
+    Public Property Language As String = ""
+    ''' <summary>0 = like Windows, 1 = light, 2 = dark.</summary>
+    Public Property Theme As Integer = 0
+    ''' <summary>Lock a drive after this many minutes without use (0 = never).</summary>
+    Public Property IdleMinutes As Integer = 0
+    Public Property LockOnSleep As Boolean = True
+    Public Property LockOnWinLock As Boolean = False
+    Public Property Vaults As New List(Of KnownVault)
+
+    Private Shared _current As AppSettings
+    ''' <summary>The tests and the screenshots use their own folder.</summary>
+    Public Shared Property DataFolder As String = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BitBunker")
+
+    Public Shared ReadOnly Property Current As AppSettings
+        Get
+            If _current Is Nothing Then _current = Load()
+            Return _current
+        End Get
+    End Property
+
+    Private Shared Function Load() As AppSettings
+        Dim result As AppSettings = Nothing
+        Try
+            Dim f = Path.Combine(DataFolder, "settings.json")
+            If File.Exists(f) Then result = JsonSerializer.Deserialize(Of AppSettings)(File.ReadAllText(f))
+        Catch ex As Exception
+            Log.Write("Could not read the settings, using the defaults", ex)
+        End Try
+        If result Is Nothing Then result = New AppSettings()
+        If result.Vaults Is Nothing Then result.Vaults = New List(Of KnownVault)
+        result.Vaults.RemoveAll(Function(v) v Is Nothing OrElse String.IsNullOrWhiteSpace(v.Folder))
+        For Each v In result.Vaults
+            If v.Letter Is Nothing Then v.Letter = ""
+        Next
+        Return result
+    End Function
+
+    Public Sub Save()
+        Try
+            Directory.CreateDirectory(DataFolder)
+            Dim f = Path.Combine(DataFolder, "settings.json")
+            File.WriteAllText(f & ".new", JsonSerializer.Serialize(Me, New JsonSerializerOptions With {.WriteIndented = True}))
+            File.Move(f & ".new", f, overwrite:=True)
+        Catch ex As Exception
+            Log.Write("Could not save the settings", ex)
+        End Try
+    End Sub
+
+    Public Function Remember(folder As String) As KnownVault
+        Dim full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))
+        Dim known = Vaults.FirstOrDefault(Function(v) v.Folder.Equals(full, StringComparison.OrdinalIgnoreCase))
+        If known Is Nothing Then
+            known = New KnownVault With {.Folder = full}
+            Vaults.Add(known)
+            Save()
+        End If
+        Return known
+    End Function
+End Class

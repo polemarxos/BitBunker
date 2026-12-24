@@ -1,0 +1,16 @@
+* text=auto
+
+# Windows scripts must keep CRLF line endings (labels in .bat files break with LF only)
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.iss text eol=crlf
+*.sln text eol=crlf
+
+*.vb text
+*.vbproj text
+*.md text
+*.yml text
+
+*.ico binary
+*.png binary
+*.jpg binary

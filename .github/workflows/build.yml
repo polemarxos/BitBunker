@@ -1,0 +1,66 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: Publish a release with the version of BitBunker.vbproj
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Tests
+        run: dotnet test tests/BitBunker.Tests -c Release
+      - name: Build the app
+        shell: pwsh
+        run: |
+          dotnet publish BitBunker -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist/app
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item LICENSE dist/app
+      - name: Windows and pictures
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "could not change the screen size" }
+          $bad = 0
+          foreach ($scale in '1', '1.5', '2') {
+            $env:BITBUNKER_TEST_SCALE = $scale
+            $p = Start-Process dist/app/BitBunker.exe -ArgumentList '--selftest', "$PWD/check/scale-$scale" -PassThru
+            if (-not $p.WaitForExit(420000)) { $p.Kill(); "TIMEOUT"; $bad = 1 }
+            Get-Content "check/scale-$scale/selftest.txt" -Encoding utf8
+            if ($p.ExitCode) { $bad = 1 }
+          }
+          exit $bad
+      - name: A real drive
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $env:BITBUNKER_TEST_SCALE = ''
+          $p = Start-Process dist/app/BitBunker.exe -ArgumentList '--selftest', "$PWD/check/drive", 'drive' -PassThru
+          if (-not $p.WaitForExit(420000)) { $p.Kill(); "TIMEOUT" }
+          Get-Content check/drive/selftest.txt -Encoding utf8
+          Get-Content check/drive/data/app.log -Encoding utf8
+          Remove-Item dist/app/tools -Recurse -Force -ErrorAction SilentlyContinue
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: check
+          path: |
+            check/**/*.png
+            check/**/*.txt
+            check/**/*.log
+            !check/**/work/**
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BitBunker-win-x64
+          path: dist/app
