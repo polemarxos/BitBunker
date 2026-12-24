@@ -136,7 +136,7 @@ Public Class VaultsPage
             Dim text_ = If(m.IsDrive, Tr("Open as drive {0}", m.Letter & ":"), Tr("Open in the app"))
             If m.Store.IsReadOnly Then text_ &= " · " & Tr("read-only")
             state.Say(text_, Theme.Good)
-            Dim look_ As New FlatButton(Tr("Open folder"), Look.Normal, "folder"), lock_ As New FlatButton(Tr("Lock"), Look.Primary, "lock")
+            Dim look_ As New FlatButton(Tr("Open folder"), Look.Normal, "folder"), lock_ As New FlatButton(If(sec, Tr("Close"), Tr("Lock")), Look.Primary, "lock")
             AddHandler look_.Click, Sub() ShowVault(known.Folder, m)
             AddHandler lock_.Click, Sub() Session.LockVault(FindForm(), known.Folder, ask:=True)
             buttons.Controls.Add(look_)

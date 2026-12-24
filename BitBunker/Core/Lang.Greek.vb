@@ -3,6 +3,7 @@ Imports System.Collections.Generic
 ' Greek texts, keyed by the English text in the code (Tr). Keep {0}, {1} as they are.
 Partial Public Module Lang
     Private ReadOnly Greek As New Dictionary(Of String, String)(StringComparer.Ordinal) From {
+        {"Close", "Κλείσιμο"},
         {".sec Viewer", ".sec Viewer"},
         {"Encrypted .sec folders from a phone. They open read-only, as a drive or here in the app, and can be copied into a vault.", "Κρυπτογραφημένοι φάκελοι .sec από κινητό. Ανοίγουν μόνο για ανάγνωση, σαν δίσκος ή εδώ μέσα στην εφαρμογή, και μπορούν να αντιγραφούν σε κρύπτη."},
         {"Add a .sec folder", "Προσθήκη φακέλου .sec"},

@@ -223,8 +223,11 @@ Public Class MainForm
 
     Private Sub SessionChanged()
         If _nav.Count < 1 Then Return
-        _nav(0).Badge = Session.Count
+        Dim secs = AppSettings.Current.SecFolders.Where(Function(k) Session.Find(k.Folder) IsNot Nothing).Count()
+        _nav(0).Badge = Session.Count - secs
+        _nav(1).Badge = secs
         _nav(0).Invalidate()
+        _nav(1).Invalidate()
         _tray.Text = If(Session.Count = 0, "BitBunker", Tr("BitBunker: {0} open", Session.Count))
         If Not Visible AndAlso Session.Count = 0 AndAlso _tray.Visible AndAlso Not _quitting Then _tray.Text = "BitBunker"
     End Sub
