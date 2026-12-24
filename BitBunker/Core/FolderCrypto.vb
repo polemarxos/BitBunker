@@ -64,6 +64,14 @@ Public Module FolderCrypto
         Return result
     End Function
 
+    ''' <summary>A folder, or a single file as if it were alone in a folder.</summary>
+    Public Function ScanAny(path_ As String, Optional token As CancellationToken = Nothing) As FolderScan
+        If Not File.Exists(path_) Then Return Scan(path_, token)
+        Dim info As New FileInfo(path_), result As New FolderScan() With {.Bytes = info.Length}
+        result.Entries.Add(New ScanEntry With {.FullPath = info.FullName, .Relative = info.Name, .Size = info.Length, .Modified = info.LastWriteTimeUtc})
+        Return result
+    End Function
+
     Private Sub ScanInto(result As FolderScan, dir As DirectoryInfo, prefix As String, token As CancellationToken)
         For Each item In dir.EnumerateFileSystemInfos().OrderBy(Function(x) x.Name, StringComparer.Ordinal)
             token.ThrowIfCancellationRequested()
@@ -104,7 +112,7 @@ Public Module FolderCrypto
         RequirePassword(password)
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))
         vaultFile = Path.GetFullPath(vaultFile)
-        If Not Directory.Exists(folder) Then Throw New DirectoryNotFoundException(Tr("The folder was not found: {0}", folder))
+        If Not Directory.Exists(folder) AndAlso Not (contents IsNot Nothing AndAlso File.Exists(folder)) Then Throw New DirectoryNotFoundException(Tr("The folder was not found: {0}", folder))
         If File.Exists(vaultFile) OrElse Directory.Exists(vaultFile) Then Throw New IOException(Tr("There is already a file with this name: {0}", vaultFile))
         If IsInside(vaultFile, folder) Then Throw New ArgumentException(Tr("The .vault file cannot be saved inside the folder you are locking."))
         If contents Is Nothing Then contents = Scan(folder, token)

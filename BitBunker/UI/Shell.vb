@@ -18,6 +18,23 @@ Public Module Shell
         End Using
     End Function
 
+    Public Function PickFile(owner As IWin32Window, title As String, covers As Boolean) As String
+        Using d As New OpenFileDialog With {.Title = title, .Filter = If(covers, Tr("Photos and videos") & "|*.jpg;*.jpeg;*.png;*.bmp;*.mp4;*.mkv;*.mov;*.avi;*.mp3|", "") & Tr("All files") & "|*.*"}
+            Return If(d.ShowDialog(owner) = DialogResult.OK, d.FileName, "")
+        End Using
+    End Function
+
+    Public Function PickSaveAny(owner As IWin32Window, current As String) As String
+        Dim ending = Path.GetExtension(current)
+        Using d As New SaveFileDialog With {.Title = Tr("Save as"), .Filter = If(ending = "", "", "*" & ending & "|*" & ending & "|") & Tr("All files") & "|*.*", .OverwritePrompt = False}
+            If current <> "" Then
+                d.InitialDirectory = Path.GetDirectoryName(current)
+                d.FileName = Path.GetFileName(current)
+            End If
+            Return If(d.ShowDialog(owner) = DialogResult.OK, d.FileName, "")
+        End Using
+    End Function
+
     Public Function PickSave(owner As IWin32Window, current As String) As String
         Using d As New SaveFileDialog With {.Title = Tr("Save the locked folder as"), .Filter = Tr("Locked folders (*.vault)") & "|*.vault", .DefaultExt = "vault", .OverwritePrompt = False}
             Try

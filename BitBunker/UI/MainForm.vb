@@ -54,11 +54,12 @@ Public Class MainForm
         Dim name_ As New SideLabel("BitBunker", New Font("Segoe UI Semibold", 14.0F * Theme.Extra), Color.White) With {.Location = New Point(Px(70), Px(20))}
         Dim sub_ As New SideLabel(Tr("Folder encryption"), Theme.Small, Theme.SideMuted) With {.Location = New Point(Px(70), Px(20) + name_.Height)}
         _side.Controls.AddRange({logo, name_, sub_})
-        Dim lockPage_ As New LockPage(), unlock_ As New UnlockPage(), vaults_ As New VaultsPage(), settings_ As New SettingsPage()
+        Dim lockPage_ As New LockPage(), unlock_ As New UnlockPage(), vaults_ As New VaultsPage(), hide_ As New HidePage(), settings_ As New SettingsPage()
         AddHandler settings_.LookChanged, Sub() BeginInvoke(Sub() ChangeLook())
         AddNav(Tr("Lock a folder"), "lock", lockPage_)
         AddNav(Tr("Unlock"), "unlock", unlock_)
         AddNav(Tr("Hidden drives"), "drive", vaults_)
+        AddNav(Tr("Hide in a photo"), "picture", hide_)
         AddNav(Tr("Settings"), "gear", settings_)
         Dim w = Px(220)
         For Each b In _nav

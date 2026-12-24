@@ -189,11 +189,13 @@ Public Module SelfTest
             Check(tag & "files are there after locking", again.Totals().Files = 5, again.Totals().ToString())
         End Using
 
-        f.Go(3)
+        HideTest(f, DirectCast(f.PageAt(3), HidePage), root, src, pw, tag)
+
+        f.Go(4)
         Picture(f, tag & "9-settings")
         ' small window: everything must still be reachable by scrolling
         f.Size = f.MinimumSize
-        For i = 0 To 3
+        For i = 0 To 4
             f.Go(i)
             Picture(f, tag & "small-" & i)
         Next
@@ -216,6 +218,75 @@ Public Module SelfTest
         f.Close()
         Check(tag & "closed", f.IsDisposed)
         f.Dispose()
+    End Sub
+
+    Private Sub HideTest(f As MainForm, page_ As HidePage, root As String, src As String, pw As String, tag As String)
+        ' a photo-like JPG: soft colours with some noise, marked "turn me" like a phone's
+        Dim jpg = Path.Combine(root, "IMG_2026.jpg"), rnd As New Random(5)
+        Using b As New Bitmap(2400, 1800, Imaging.PixelFormat.Format24bppRgb), g = Graphics.FromImage(b), brush_ As New Drawing2D.LinearGradientBrush(New Rectangle(0, 0, 2400, 1800), Color.SkyBlue, Color.DarkOliveGreen, 70.0F)
+            g.FillRectangle(brush_, 0, 0, 2400, 1800)
+            For i = 1 To 6000
+                Using p As New SolidBrush(Color.FromArgb(40, rnd.Next(256), rnd.Next(256), rnd.Next(256)))
+                    g.FillEllipse(p, rnd.Next(2400), rnd.Next(1800), 60, 60)
+                End Using
+            Next
+            Dim note = DirectCast(Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(GetType(Imaging.PropertyItem)), Imaging.PropertyItem)
+            note.Id = &H112 : note.Type = 3 : note.Len = 2 : note.Value = {6, 0}
+            b.SetPropertyItem(note)
+            b.Save(jpg, Imaging.ImageFormat.Jpeg)
+        End Using
+        Dim small_ = Path.Combine(src, "Συμβόλαιο.pdf")
+        f.Go(3)
+        Picture(f, tag & "a-hide-empty")
+        Wait(page_.HideNow())
+        Wait(page_.ChooseWhat(src))
+        page_.ChooseCover(jpg)
+        page_.FillForTest(pw, 0)
+        Dim made = page_.OutputForTest
+        Wait(page_.HideNow())
+        Check(tag & "too much for the photo is refused", Not File.Exists(made))
+        page_.AutoScrollPosition = Point.Empty
+        Picture(f, tag & "b-hide-too-much")
+        Wait(page_.ChooseWhat(small_))
+        page_.AutoScrollPosition = Point.Empty
+        Picture(f, tag & "c-hide-ready")
+        Wait(page_.HideNow())
+        Check(tag & "hidden in the pixels", File.Exists(made) AndAlso made.EndsWith(".png"))
+        Picture(f, tag & "d-hide-done")
+        Dim a = PixelData.Load(jpg), c = PixelData.Load(made), most = 0
+        For i = 0 To a.Samples.Length - 1
+            most = Math.Max(most, Math.Abs(CInt(a.Samples(i)) - c.Samples(i)))
+        Next
+        Check(tag & "photo looks the same and stands upright", most = 1 AndAlso c.Width = 1800 AndAlso c.Height = 2400, $"largest difference {most}, {c.Width}x{c.Height}")
+
+        Wait(page_.ChooseWhat(src))
+        page_.ChooseCover(jpg)
+        page_.FillForTest(pw, 1)
+        Dim behind = page_.OutputForTest
+        Wait(page_.HideNow())
+        Check(tag & "hidden behind the file", File.Exists(behind) AndAlso behind.EndsWith(".jpg") AndAlso PixelData.Load(behind).Samples.AsSpan().SequenceEqual(a.Samples))
+
+        page_.ShowMode(1)
+        Dim out_ = Path.Combine(root, Tr("Revealed files"))
+        page_.ChooseFrom(jpg)
+        page_.FillForTest(pw, 0)
+        Wait(page_.RevealNow())
+        Check(tag & "nothing in an ordinary photo", Not Directory.Exists(out_))
+        page_.ChooseFrom(made)
+        page_.FillForTest("wrong password", 0)
+        Wait(page_.RevealNow())
+        Check(tag & "wrong password finds nothing", Not Directory.Exists(out_))
+        Picture(f, tag & "e-reveal-nothing")
+        page_.FillForTest(pw, 0)
+        Wait(page_.RevealNow())
+        Check(tag & "revealed from the pixels", File.Exists(Path.Combine(out_, "Συμβόλαιο.pdf")) AndAlso File.ReadAllBytes(Path.Combine(out_, "Συμβόλαιο.pdf")).AsSpan().SequenceEqual(File.ReadAllBytes(small_)))
+        Picture(f, tag & "f-reveal-done")
+        page_.ChooseFrom(behind)
+        page_.FillForTest(pw, 0)
+        Wait(page_.RevealNow())
+        Check(tag & "revealed from behind the file", File.Exists(Path.Combine(out_ & " (2)", "Φωτογραφίες", "Καλοκαίρι.jpg")))
+        Check(tag & "no leftovers", Directory.GetFiles(root, "*.part").Length = 0)
+        page_.ShowMode(0)
     End Sub
 
     ''' <summary>A real drive letter, used through Windows like any program would.</summary>

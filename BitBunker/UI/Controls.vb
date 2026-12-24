@@ -241,7 +241,7 @@ Public Class FlatButton
     Public Sub NotifyDefault(value As Boolean) Implements IButtonControl.NotifyDefault
     End Sub
     Public Sub PerformClick() Implements IButtonControl.PerformClick
-        If CanSelect Then OnClick(EventArgs.Empty)
+        If Enabled Then OnClick(EventArgs.Empty)
     End Sub
 
     Protected Overrides Sub OnMouseEnter(e As EventArgs)
@@ -541,6 +541,9 @@ Public Class Choices
     Inherits Row
     Private ReadOnly _items As New List(Of FlatButton)
     Public Event Changed(index As Integer)
+    Public Sub Pick(index As Integer)
+        _items(index).PerformClick()
+    End Sub
     Public Sub New(selected As Integer, ParamArray names As String())
         MyBase.New(Nothing)
         Gap = Px(6)

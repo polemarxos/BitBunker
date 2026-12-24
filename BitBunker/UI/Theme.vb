@@ -245,6 +245,10 @@ Public Module Theme
                     Else
                         g.DrawLines(p, {New PointF(7.5F, 8.5F), New PointF(12, 4), New PointF(16.5F, 8.5F)})
                     End If
+                Case "picture"
+                    g.DrawPath(p, Round(New RectangleF(3, 4.5F, 18, 15), 2))
+                    g.DrawEllipse(p, 14.2F, 7.6F, 2.8F, 2.8F)
+                    g.DrawLines(p, {New PointF(3.6F, 17), New PointF(9, 10.5F), New PointF(13, 15), New PointF(15.5F, 12.8F), New PointF(20.4F, 17.4F)})
                 Case "trash"
                     g.DrawLine(p, 4, 6.5F, 20, 6.5F) : g.DrawLine(p, 9.5F, 3.5F, 14.5F, 3.5F)
                     g.DrawLines(p, {New PointF(6, 6.5F), New PointF(7, 20.5F), New PointF(17, 20.5F), New PointF(18, 6.5F)})
